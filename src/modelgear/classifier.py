@@ -27,7 +27,7 @@ class Guess:
 
 
 FOLLOW_UP = Guess("follow-up", False, 1.0)
-UNSURE = Guess("unclear", False, 0.5)
+UNSURE = Guess("unclear", False, None)
 
 CONTINUES = re.compile(
     r"(yes|yep|yeah|no|ok|okay|sure|continue|go on|go ahead|do it|proceed|thanks|thank you"
@@ -111,6 +111,8 @@ class Classifier:
                 raise ValueError("classifier.json was trained for another embedding model")
             self.threshold = data["threshold"]
             self.categories = data["categories"]
+            self.center = embedder.np.array(data["center"])  # for matching task groups
+            self.near = data["near"]
             self.tier = embedder.np.array(data["tier"])
             self.category = embedder.np.array(data["category"])
             embed = embedder.Embedder()

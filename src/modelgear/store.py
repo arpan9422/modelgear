@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY, at REAL NOT NULL, session TEXT, agent TEXT, kind TEXT,
     requested TEXT, sent TEXT, tier TEXT, reason TEXT, category TEXT, confidence REAL,
     status INTEGER, refused INTEGER, complete INTEGER, seconds REAL,
-    input INTEGER, cache_write INTEGER, cache_read INTEGER, output INTEGER
+    input INTEGER, cache_write INTEGER, cache_read INTEGER, output INTEGER, provider TEXT
 );
 """
 
@@ -34,6 +34,8 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
     db.executescript(SCHEMA)
+    if "provider" not in {row["name"] for row in db.execute("PRAGMA table_info(requests)")}:
+        db.execute("ALTER TABLE requests ADD COLUMN provider TEXT")
     return db
 
 
@@ -107,5 +109,23 @@ def recent(path: Path, *, limit: int = 15, id: int | None = None) -> list[sqlite
             return db.execute("SELECT * FROM requests WHERE id = ?", (id,)).fetchall()
         rows = db.execute("SELECT * FROM requests ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return rows[::-1]
+    finally:
+        db.close()
+
+
+def totals(path: Path, since: float) -> list[dict]:
+    """How much each model handled, for the overview."""
+    if not path.exists():
+        return []
+    db = connect(path)
+    try:
+        rows = db.execute(
+            "SELECT tier, provider, sent, count(*) AS requests, sum(status != 200) AS failed,"
+            " sum(input + cache_write + cache_read) AS input, sum(output) AS output,"
+            " avg(CASE WHEN status = 200 THEN seconds END) AS seconds"
+            " FROM requests WHERE at > ? GROUP BY tier, provider, sent ORDER BY requests DESC",
+            (since,),
+        )
+        return [dict(row) for row in rows]
     finally:
         db.close()

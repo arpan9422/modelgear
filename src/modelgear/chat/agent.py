@@ -28,10 +28,10 @@ SYSTEM = (
     "wrong. If asked which model you are, say that the page shows it beside each reply."
 )
 HELP = {
-    401: "The provider did not accept the API key. Check it in Setup.",
+    401: "The provider did not accept the API key. Check it on the Providers page.",
     402: "The provider says this account is out of credit.",
     403: "The provider refused this request for your account.",
-    404: "The provider does not know this model. Check the names in config.yaml.",
+    404: "The provider does not know this model. Check its name on the Models page.",
     413: "This chat has grown too large. Start a new one.",
     429: "The provider is refusing requests for now: the model is busy, or you reached a limit.",
 }
@@ -133,7 +133,7 @@ class Agent:
         ) as response:
             route = {
                 name: unquote(response.headers.get(f"x-modelgear-{name}", ""))
-                for name in ("request", "tier", "model", "reason")
+                for name in ("request", "tier", "provider", "model", "reason")
             }
             part = {"type": "data-route", "id": f"route-{uuid.uuid4().hex}"}
             if route["tier"]:

@@ -1,4 +1,4 @@
-"""The chat page and the endpoints only it may call."""
+"""The page's files, signing in to it, and the Playground's chat."""
 
 from __future__ import annotations
 
@@ -10,19 +10,15 @@ from pathlib import Path
 from typing import Literal
 
 import anyio
-import httpx
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from modelgear import __version__
 from modelgear.chat.agent import Agent, Chat, ChatError
 from modelgear.chat.tools import Workspace
-from modelgear.config import Config, ConfigError, home
-from modelgear.integrations import claude_code
-from modelgear.keys import delete_key, find_key, save_key
+from modelgear.config import home
+from modelgear.control import Control
 from modelgear.security import COOKIE, cookie_value, error_response, login_codes, same
-from modelgear.store import recent
 
 log = logging.getLogger("modelgear")
 
@@ -34,11 +30,6 @@ POLICY = (
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-KEY_PAGES = {
-    "openrouter.ai": "https://openrouter.ai/settings/keys",
-    "api.deepseek.com": "https://platform.deepseek.com/api_keys",
-    "api.anthropic.com": "https://platform.claude.com/settings/keys",
-}
 TYPES = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2"}
 
 
@@ -60,10 +51,6 @@ class ChatRequest(BaseModel):
     id: str = Field(pattern=r"^[\w-]{1,64}$")
     messages: list[Message] = Field(min_length=1, max_length=1000)
     mode: Literal["auto", "heavy", "light"] = "auto"
-
-
-class KeyRequest(BaseModel):
-    key: str = Field(min_length=8, max_length=500)
 
 
 class Events(Response):
@@ -110,11 +97,9 @@ class Events(Response):
             self.chat.busy = False
 
 
-def chat_routes(config: Config, token: str, keys: dict[str, str], classify) -> APIRouter:
+def chat_routes(control: Control, token: str) -> APIRouter:
     routes = APIRouter()
     chats: OrderedDict[str, Chat] = OrderedDict()
-    name = config.default_provider
-    provider = config.providers[name]
     workspace = Workspace(home() / "workspace")
 
     @routes.get("/")
@@ -143,72 +128,23 @@ def chat_routes(config: Config, token: str, keys: dict[str, str], classify) -> A
         return FileResponse(path, media_type=TYPES.get(path.suffix), headers=headers)
 
     @routes.get("/login")
-    def login(code: str = "") -> Response:
-        response = RedirectResponse("/", 303)
+    def login(code: str = "", page: str = "") -> Response:
+        response = RedirectResponse(f"/#{page}" if page.isalpha() else "/", 303)
         if any(same(code, valid) for valid in login_codes(token)):
             response.set_cookie(
                 COOKIE, cookie_value(token), httponly=True, samesite="strict", max_age=30 * 86400
             )
         return response
 
-    def current_key() -> tuple[str, str] | None:
-        try:
-            return find_key(name, config)
-        except ConfigError:
-            return None
-
-    def shown(model: str) -> str:
-        return provider.models.get(model, model)
-
-    @routes.get("/ui/api/state")
-    def state() -> dict:
-        found = current_key()
-        return {
-            "version": __version__,
-            "provider": name,
-            "keyPage": KEY_PAGES.get(httpx.URL(provider.base_url).host),
-            "keySource": found[1] if found else None,
-            "heavy": shown(config.chat.model),
-            "light": shown(config.tiers.light),
-            "routing": config.routing.enabled,
-            "classifier": getattr(classify, "status", "words"),
-            "claudeCode": claude_code.state_path().exists(),
-            "folder": str(workspace.folder),
-            "config": str(home() / "config.yaml"),
-        }
-
-    @routes.post("/ui/api/key")
-    def set_key(data: KeyRequest) -> Response:
-        key = data.key.strip()
-        if not key.isascii() or any(c.isspace() for c in key):
-            return error_response(400, "invalid_request_error", "That is not a valid API key.")
-        try:
-            save_key(name, key)
-        except ConfigError as error:
-            return error_response(400, "invalid_request_error", str(error))
-        if found := current_key():
-            keys[name] = found[0]
-        return Response(status_code=204)
-
-    @routes.delete("/ui/api/key")
-    def remove_key() -> Response:
-        delete_key(name)
-        keys.pop(name, None)
-        if found := current_key():  # still set somewhere else, such as the environment
-            keys[name] = found[0]
-        return Response(status_code=204)
-
-    @routes.get("/ui/api/requests")
-    def requests() -> list[dict]:
-        return [dict(row) for row in recent(home() / "modelgear.db", limit=60)][::-1]
-
     @routes.post("/ui/api/chat", response_model=None)
     async def chat(data: ChatRequest, request: Request) -> Response:
         text = data.messages[-1].text
         if data.messages[-1].role != "user" or not text:
             return error_response(400, "invalid_request_error", "There is no message to answer.")
-        if name not in keys:
-            return error_response(401, "authentication_error", "Add an API key in Setup first.")
+        config = control.config
+        if not any(control.ready(target.provider) for target in config.groups["heavy"].targets):
+            text = "Add an API key for a heavy model first, on the Providers page."
+            return error_response(401, "authentication_error", text)
         talk = chats.get(data.id)
         if talk is None:
             # modelgear was restarted since: carry on from the words the page still has.

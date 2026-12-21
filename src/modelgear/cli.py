@@ -86,16 +86,27 @@ def sign_in_link(config: Config) -> str:
     return f"{address(config)}/login?code={login_codes(local_token())[0]}"
 
 
+def show(page: str) -> None:
+    config = load_config()
+    if running(config):
+        webbrowser.open(f"{sign_in_link(config)}&page={page}")
+        typer.echo("Opened modelgear in your browser.")
+    else:
+        serve(open_page=page)
+
+
+@app.command()
+@friendly
+def ui() -> None:
+    """Open the control page, starting the router first if it is not running."""
+    show("overview")
+
+
 @app.command()
 @friendly
 def chat() -> None:
-    """Open the chat page, starting the router first if it is not running."""
-    config = load_config()
-    if running(config):
-        webbrowser.open(sign_in_link(config))
-        typer.echo("Opened the chat in your browser.")
-    else:
-        serve(open_page=True)
+    """Open the Playground, to try the router by chatting."""
+    show("playground")
 
 
 @app.command()
@@ -105,15 +116,15 @@ def start() -> None:
     serve()
 
 
-def open_when_ready(config: Config) -> None:
+def open_when_ready(config: Config, page: str) -> None:
     for _ in range(100):
         if listening(config):
-            webbrowser.open(sign_in_link(config))
+            webbrowser.open(f"{sign_in_link(config)}&page={page}")
             return
         time.sleep(0.1)
 
 
-def serve(open_page: bool = False) -> None:
+def serve(open_page: str | None = None) -> None:
     init_config()
     config = load_config()
     keys = load_keys(config)
@@ -127,14 +138,16 @@ def serve(open_page: bool = False) -> None:
 
     logging.basicConfig(format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("modelgear").setLevel(logging.INFO)
-    name = config.default_provider
-    typer.echo(f"modelgear {__version__} at {address(config)}, sending to {name}")
-    light = f"light tasks use {config.tiers.light}" if config.routing.enabled else "off"
-    typer.echo(f"Routing: {light}")
-    if name not in keys:
-        typer.echo(f"No API key for {name} yet. Add it in the chat page's Setup, or run:")
-        typer.echo(f"  modelgear keys set {name}")
-    typer.echo("To chat, run in another terminal: modelgear chat" if not open_page else "")
+    typer.echo(f"modelgear {__version__} at {address(config)}")
+    for name in ("heavy", "light"):
+        typer.echo(f"{name.capitalize():<6} {', '.join(config.groups[name].models)}")
+    if not config.routing.enabled:
+        typer.echo("Routing is off, so everything goes to heavy.")
+    missing = [n for n, p in config.providers.items() if p.auth != "none" and n not in keys]
+    if missing:
+        typer.echo(f"No API key yet for {', '.join(missing)}. Add it on the Providers page.")
+    if not open_page:
+        typer.echo("For the control page, run in another terminal: modelgear ui")
     typer.echo("Press Ctrl+C to stop.")
     classify = by_words
     if config.routing.enabled and config.routing.classifier == "trained":
@@ -142,7 +155,7 @@ def serve(open_page: bool = False) -> None:
         threading.Thread(target=classify.load, daemon=True).start()
     server = create_app(config, token=local_token(), keys=keys, classify=classify)
     if open_page:
-        threading.Thread(target=open_when_ready, args=[config], daemon=True).start()
+        threading.Thread(target=open_when_ready, args=[config, open_page], daemon=True).start()
     uvicorn.run(
         server,
         host=config.server.host,
@@ -164,7 +177,10 @@ def status() -> None:
     typer.echo(f"Proxy        {f'running at {address(config)}' if version else 'not running'}")
     state = claude_code.read_state()
     typer.echo(f"Claude Code  {'attached' if state else 'not attached'}")
-    for name in config.providers:
+    for name, provider in config.providers.items():
+        if provider.auth == "none":
+            typer.echo(f"Key          {name}: not needed")
+            continue
         found = find_key(name, config)
         typer.echo(f"Key          {name}: {f'from {found[1]}' if found else 'missing'}")
 
@@ -230,7 +246,7 @@ def explain(
     )
     for label, value in (
         ("Asked for", row["requested"]),
-        ("Sent to", f"{row['sent']} ({row['tier']})"),
+        ("Sent to", f"{row['sent']} at {row['provider'] or 'your provider'} ({row['tier']})"),
         ("Why", row["reason"]),
         ("Request", row["kind"] or "unknown kind"),
         ("Task type", guess),

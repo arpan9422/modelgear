@@ -8,7 +8,17 @@ from keyring.backend import KeyringBackend
 from typer.testing import CliRunner
 
 from modelgear import cli
-from modelgear.config import Config, ConfigError, home, init_config, load_config, local_token
+from modelgear.catalog import CATALOG
+from modelgear.config import (
+    Config,
+    ConfigError,
+    Group,
+    home,
+    init_config,
+    load_config,
+    local_token,
+    save_config,
+)
 from modelgear.integrations import claude_code
 from modelgear.keys import find_key, save_key
 from modelgear.store import Store
@@ -153,11 +163,58 @@ def test_explain(run):
     store.close()
     assert "new task: reading" in run("explain").output
     detail = run("explain", "1").output
-    assert "claude-haiku-5-5 (light)" in detail and "75% sure" in detail
+    assert "claude-haiku-5-5 at your provider (light)" in detail and "75% sure" in detail
     assert "No request 9" in run("explain", "9").output
 
 
-@pytest.mark.parametrize("name", ["openrouter-free", "deepseek"])
+@pytest.mark.parametrize("name", ["free", "deepseek"])
 def test_example_configs_load(name):
     write((Path(__file__).parent.parent / "examples" / f"{name}.yaml").read_text("utf-8"))
-    assert load_config().default_provider in name
+    config = load_config()
+    assert [t.provider for t in config.groups["light"].targets][0] in config.providers
+    assert not set(config.providers) - set(CATALOG)
+
+
+def test_the_first_config_format_still_loads():
+    write("""
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api
+    auth: bearer
+    models: {claude-opus-5-5: "big:free", claude-haiku-5-5: "small:free"}
+default_provider: openrouter
+""")
+    groups = load_config().groups
+    assert groups["heavy"].models == ["openrouter/big:free"]
+    assert groups["light"].models == ["openrouter/small:free"]
+
+
+def test_saving_keeps_the_hand_written_file_and_loads_the_same():
+    write("# my notes\nrouting: {subagents: heavy}\n")
+    config = load_config()
+    config.groups["maths"] = Group(models=["anthropic/claude-sonnet-5-5"], use="turns")
+    save_config(config)
+    save_config(config)
+    assert load_config() == config
+    assert "# my notes" in (home() / "config.yaml.bak").read_text()
+
+
+@pytest.mark.parametrize(
+    ("groups", "hint"),
+    [
+        ("{heavy: {models: [anthropic/*]}}", "light"),
+        ("{heavy: {models: [nobody/x]}, light: {models: [anthropic/m]}}", "nobody"),
+        ("{heavy: {models: [anthropic]}, light: {models: [anthropic/m]}}", "provider/model"),
+        ("{heavy: {models: []}, light: {models: [anthropic/m]}}", "models"),
+        ("{heavy: {models: [anthropic/*]}, light: {models: [anthropic/*]}}", "real model"),
+    ],
+)
+def test_bad_groups_name_the_problem(groups, hint):
+    write("providers: {anthropic: {base_url: 'https://a.example'}}\ngroups: " + groups)
+    with pytest.raises(ConfigError, match=hint):
+        load_config()
+
+
+def test_every_known_provider_is_valid():
+    for item in CATALOG.values():
+        assert item.provider().base_url == item.base_url

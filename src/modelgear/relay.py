@@ -1,4 +1,7 @@
-"""Sends one request to a provider and streams the answer back without changing it."""
+"""Sends a request to the first model that answers, and streams the reply back unchanged.
+
+Only replies from OpenAI-format providers are changed, into the format the agent speaks.
+"""
 
 from __future__ import annotations
 
@@ -6,13 +9,16 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote
 
 import anyio
 import httpx
 from starlette.responses import Response
 
+from modelgear import translate
+from modelgear.config import Target
+from modelgear.health import UNREACHABLE, Health
 from modelgear.security import error_response
 from modelgear.usage import Usage, UsageTap
 
@@ -53,7 +59,29 @@ class Record:
     model: str | None
     usage: Usage
     complete: bool
-    refused: int | None = None  # the status that made us fall back to the original request
+    refused: int | None = None  # the first failure that made us try another model
+    group: str | None = None  # where the answer came from
+    target: Target | None = None
+    signatures: list[str] = field(default_factory=list)
+    failures: list[Failure] = field(default_factory=list)
+
+
+@dataclass
+class Attempt:
+    """One model that may answer, and the request written for it."""
+
+    group: str
+    target: Target
+    request: httpx.Request
+    stream: Callable[[], translate.Stream] | None = None  # set for OpenAI-format providers
+    reply: Callable[[bytes], bytes] | None = None
+
+
+@dataclass
+class Failure:
+    attempt: Attempt
+    status: int  # 0 when the provider could not be reached
+    message: str = ""
 
 
 def clean_headers(headers: list[tuple[bytes, bytes]], drop: set[str]) -> list[tuple[bytes, bytes]]:
@@ -72,23 +100,25 @@ def clean_headers(headers: list[tuple[bytes, bytes]], drop: set[str]) -> list[tu
     ]
 
 
+# The request itself is wrong, so another heavy model would most likely say the same. Agents also
+# read these errors, for example to shorten a chat that has grown too long.
+OUR_FAULT = {400, 413, 422}
+
+
 class Relay(Response):
     def __init__(
         self,
         client: httpx.AsyncClient,
-        request: httpx.Request,
+        attempts: list[Attempt],
         done: Callable[[Record], None],
-        original: httpx.Request | None = None,
-        describe: Callable[[int | None], dict[str, str]] | None = None,
+        health: Health | None = None,
+        describe: Callable[[Attempt, list[Failure]], dict[str, str]] | None = None,
     ) -> None:
-        """`original` is what the agent really asked for, when `request` is a cheaper version.
-
-        `describe` adds headers about the routing, for agents that show it.
-        """
+        """`describe` adds headers about the routing, for agents that show it."""
         self.client = client
-        self.request = request
+        self.attempts = attempts
         self.done = done
-        self.original = original
+        self.health = health or Health()
         self.describe = describe
         self.background = None
 
@@ -106,77 +136,146 @@ class Relay(Response):
             await self.relay(scope, receive, send)
             group.cancel_scope.cancel()
 
+    async def first_answer(self) -> tuple[Attempt, httpx.Response | None, list[Failure]]:
+        """Try each model until one accepts. The last one's error is the one the agent sees."""
+        failures: list[Failure] = []
+        unreachable = set()
+        attempt, upstream = self.attempts[0], None
+        for i, attempt in enumerate(self.attempts):
+            rest = self.attempts[i + 1 :]
+            if attempt.target.provider in unreachable:
+                continue
+            try:
+                upstream = await self.client.send(attempt.request, stream=True)
+            except httpx.HTTPError as error:
+                timeout = isinstance(error, httpx.TimeoutException)
+                what = "did not answer in time" if timeout else "could not be reached"
+                host = attempt.request.url.host
+                message = f"The provider at {host} {what} ({type(error).__name__})"
+                failures.append(Failure(attempt, 504 if timeout else UNREACHABLE, message))
+                self.health.failed(attempt.target, UNREACHABLE)
+                unreachable.add(attempt.target.provider)
+                upstream = None
+                continue
+            status = upstream.status_code
+            if status < 400:
+                break
+            self.health.failed(attempt.target, status, upstream.headers.get("retry-after"))
+            rest = [a for a in rest if a.target.provider not in unreachable]
+            if not rest or (attempt.group == "heavy" and status in OUR_FAULT):
+                break
+            failures.append(Failure(attempt, status))
+            await upstream.aclose()
+        return attempt, upstream, failures
+
     async def relay(self, scope, receive, send) -> None:
         started = time.monotonic()
-        path = scope["path"]
-        refused = None
-        try:
-            upstream = await self.client.send(self.request, stream=True)
-            if upstream.status_code >= 400 and self.original:
-                # Our change must never be why a request fails, so send what the agent asked for.
-                refused = upstream.status_code
-                await upstream.aclose()
-                upstream = await self.client.send(self.original, stream=True)
-        except httpx.HTTPError as error:
-            timeout = isinstance(error, httpx.TimeoutException)
-            status = 504 if timeout else 502
-            what = "did not answer in time" if timeout else "could not be reached"
-            message = f"The provider at {self.request.url.host} {what} ({type(error).__name__})"
-            self.finish(
-                Record(path, status, time.monotonic() - started, None, Usage(), False, refused)
+        attempt, upstream, failures = await self.first_answer()
+        refused = failures[0].status or 502 if failures else None
+
+        def record(status: int, model: str | None, usage: Usage, complete: bool, signed=()):
+            seconds = time.monotonic() - started
+            group, target = attempt.group, attempt.target
+            return Record(
+                scope["path"],
+                status,
+                seconds,
+                model,
+                usage,
+                complete,
+                refused,
+                group,
+                target,
+                list(signed),
+                failures,
             )
-            await error_response(status, "api_error", message)(scope, receive, send)
+
+        if upstream is None:
+            attempt, status = failures[-1].attempt, failures[-1].status or 502
+            self.finish(record(status, None, Usage(), False))
+            await error_response(status, "api_error", failures[-1].message)(scope, receive, send)
             return
 
+        ok = upstream.status_code < 400
         streaming = upstream.headers.get("content-type", "").startswith("text/event-stream")
+        translated = attempt.stream is not None
+        live = attempt.stream() if translated and streaming and ok else None
         # The tap reads plain text only. We ask for uncompressed replies; some hosts ignore that.
-        readable = upstream.headers.get("content-encoding", "identity") == "identity"
-        tap = UsageTap(streaming)
+        readable = translated or upstream.headers.get("content-encoding", "identity") == "identity"
+        tap = UsageTap(streaming and ok if translated else streaming)
+        status = upstream.status_code
         tail = b"\n\n"
         try:
-            headers = clean_headers(upstream.headers.raw, RESPONSE_DROP)
+            whole = None
+            if translated:
+                headers = [(b"content-type", b"text/event-stream" if live else b"application/json")]
+                if wait := upstream.headers.get("retry-after"):
+                    headers.append((b"retry-after", wait.encode()))
+                if live is None:
+                    status, whole = await self.translated(attempt, upstream)
+            else:
+                headers = clean_headers(upstream.headers.raw, RESPONSE_DROP)
             if self.describe:
-                about = self.describe(refused).items()
+                about = self.describe(attempt, failures).items()
                 headers += [(name.encode(), quote(value).encode()) for name, value in about]
             await send(
                 {
                     "type": "http.response.start",
-                    "status": upstream.status_code,
+                    "status": status,
                     "headers": [(name.lower(), value) for name, value in headers],
                 }
             )
-            try:
-                async for chunk in upstream.aiter_raw():
+
+            async def write(chunk: bytes) -> None:
+                nonlocal tail
+                if chunk:
                     await send({"type": "http.response.body", "body": chunk, "more_body": True})
                     tail = (tail + chunk)[-4:]
                     if readable:
                         tap.feed(chunk)
-            except httpx.HTTPError as error:
-                log.warning("provider dropped the connection: %s", type(error).__name__)
-                if not (streaming and readable and tail.endswith((b"\n\n", b"\r\n\r\n"))):
-                    # Mid-event. Returning without a final body cuts the connection, so the client
-                    # sees a failure instead of mistaking half an event for a complete one.
-                    return
-                await send(
-                    {"type": "http.response.body", "body": stream_error(), "more_body": True}
-                )
+
+            if whole is not None:
+                await write(whole)
+            elif live:
+                try:
+                    async for chunk in upstream.aiter_bytes():
+                        await write(live.feed(chunk))
+                        if live.done:
+                            break
+                except httpx.HTTPError as error:
+                    log.warning("provider dropped the connection: %s", type(error).__name__)
+                await write(live.end())
+            else:
+                try:
+                    async for chunk in upstream.aiter_raw():
+                        await write(chunk)
+                except httpx.HTTPError as error:
+                    log.warning("provider dropped the connection: %s", type(error).__name__)
+                    if not (streaming and readable and tail.endswith((b"\n\n", b"\r\n\r\n"))):
+                        # Mid-event. Returning without a final body cuts the connection, so the
+                        # client sees a failure instead of mistaking half an event for a whole one.
+                        return
+                    await write(stream_error())
             await send({"type": "http.response.body", "body": b""})
         finally:
             with anyio.CancelScope(shield=True):
                 await upstream.aclose()
             tap.finish()
-            seconds = time.monotonic() - started
-            self.finish(
-                Record(
-                    path,
-                    upstream.status_code,
-                    seconds,
-                    tap.model,
-                    tap.usage,
-                    tap.complete,
-                    refused,
-                )
-            )
+            if status < 400:
+                self.health.worked(attempt.target)
+            self.finish(record(status, tap.model, tap.usage, tap.complete, tap.signatures))
+
+    async def translated(self, attempt: Attempt, upstream: httpx.Response) -> tuple[int, bytes]:
+        """A whole reply, or an error, in the agent's format."""
+        try:
+            body = await upstream.aread()
+            if upstream.status_code >= 400:
+                return upstream.status_code, translate.error(upstream.status_code, body)
+            return 200, attempt.reply(body)
+        except (httpx.HTTPError, ValueError) as error:
+            log.warning("unreadable reply from %s: %s", attempt.target.provider, error)
+            message = json.dumps({"error": "The provider sent a reply that could not be read"})
+            return 502, translate.error(502, message.encode())
 
     def finish(self, record: Record) -> None:
         try:

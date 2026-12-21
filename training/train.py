@@ -16,6 +16,8 @@ from modelgear.embedder import REVISION, Embedder, download
 HERE = Path(__file__).parent
 OUTPUT = HERE.parent / "src" / "modelgear" / "classifier.json"
 FOLDS, REPEATS = 5, 4
+# How alike a message and a task group's examples must be. Chosen with training/tasks.py.
+NEAR = 0.35
 MAX_MISSED = 0.03  # the gate is 5% on unseen prompts, so aim lower here
 
 
@@ -116,6 +118,8 @@ def main() -> None:
     data = {
         "embedding": REVISION,
         "threshold": round(threshold, 4),
+        "center": np.round(x.mean(axis=0), 4).tolist(),
+        "near": NEAR,
         # Which categories exist on each side, so that the name shown agrees with the decision.
         "categories": {
             name: sorted({"light" if r[2] else "heavy" for r in rows if r[1] == name})

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import yaml
@@ -16,27 +17,27 @@ from modelgear.models import MODELS, lookup
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 DEFAULT_CONFIG = """\
-# modelgear configuration. API keys do not belong here: use `modelgear keys set <provider>`.
+# modelgear configuration. The control page can change all of this: run `modelgear ui`.
+# API keys do not belong here: add them on the page, or use `modelgear keys set <provider>`.
 server:
   host: 127.0.0.1
   port: 8787
 
-# Any service that speaks the Anthropic Messages format works here.
 providers:
   anthropic:
     base_url: https://api.anthropic.com
     key_env: ANTHROPIC_API_KEY   # used if this variable is set, otherwise the saved key
 
-default_provider: anthropic
-
-# Heavy tasks use whatever model you picked in your agent. Light tasks use this one.
-tiers:
-  light: claude-haiku-5-5
+# Each group is a list of provider/model. If one fails, the next one answers.
+# "anthropic/*" means whichever model your agent asked for.
+groups:
+  heavy: {models: [anthropic/*]}
+  light: {models: [anthropic/claude-haiku-5-5]}
 
 routing:
   enabled: true
-  switch_margin: 0.2    # move to the light model only if the task gets at least 20% cheaper
-  subagents: light      # or heavy. Planning subagents always stay on your model.
+  switch_margin: 0.2    # move to the light group only if the task gets at least 20% cheaper
+  subagents: light      # or heavy. Planning subagents always stay heavy.
   classifier: trained   # judges tasks by meaning, on this computer. Or words, for simple rules.
 """
 
@@ -61,40 +62,99 @@ class Server(Strict):
         return value
 
 
+NAME = r"^[a-z0-9][a-z0-9-]{0,31}$"
+AS_ASKED = "*"
+
+
 class Provider(Strict):
     base_url: str
-    auth: Literal["x-api-key", "bearer"] = "x-api-key"
+    # anthropic: requests pass through unchanged. openai: they are translated.
+    format: Literal["anthropic", "openai"] = "anthropic"
+    auth: Literal["x-api-key", "bearer", "none"] = "x-api-key"
     key_env: str | None = None
-    # What this provider calls each Claude model, when it uses other names.
+    # What this provider calls each Claude model, when an agent's own choice is sent to it.
     models: dict[str, str] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def usual_auth(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("format") == "openai":
+            return {"auth": "bearer", **data}
+        return data
+
+    @model_validator(mode="after")
+    def no_version(self) -> Provider:
+        if self.format == "anthropic" and self.base_url.endswith("/v1"):
+            raise ValueError("base_url must stop before /v1, which modelgear adds itself")
+        return self
 
     @field_validator("base_url")
     @classmethod
     def safe_url(cls, value: str) -> str:
-        parts = urlsplit(value)
+        try:
+            parts = urlsplit(value)
+            _ = parts.port
+        except ValueError:
+            raise ValueError("must be a full http(s) URL") from None
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("must be a full http(s) URL")
         if parts.scheme == "http" and parts.hostname not in LOOPBACK:
             raise ValueError("must use https, or your API key would travel unencrypted")
         if parts.username or parts.query or parts.fragment:
             raise ValueError("must not contain a login, query or fragment")
-        value = value.rstrip("/")
-        if value.endswith("/v1"):
-            raise ValueError("must stop before /v1, which modelgear adds itself")
-        return value
+        return value.rstrip("/")
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.base_url).hostname or ""
 
 
-class Tiers(Strict):
-    light: str = "claude-haiku-5-5"
+@dataclass(frozen=True)
+class Target:
+    """One model at one provider. The model can be *, for whatever the agent asked for."""
 
-    @field_validator("light")
+    provider: str
+    model: str
+
     @classmethod
-    def supported(cls, value: str) -> str:
-        model = lookup(value)
-        if not model or not model.can_be_light:
-            names = ", ".join(name for name, m in MODELS.items() if m.can_be_light)
-            raise ValueError(f"must be one of: {names}")
+    def parse(cls, text: str) -> Target:
+        provider, _, model = text.partition("/")
+        if not provider or not model or any(c.isspace() for c in text):
+            raise ValueError(f"'{text}' must look like provider/model")
+        return cls(provider, model)
+
+    def __str__(self) -> str:
+        return f"{self.provider}/{self.model}"
+
+
+class Group(Strict):
+    """Models that can stand in for each other."""
+
+    models: list[str] = Field(min_length=1, max_length=20)
+    # order: the first one, with the rest as backups. turns: each new conversation gets the next.
+    use: Literal["order", "turns"] = "order"
+
+    @field_validator("models")
+    @classmethod
+    def readable(cls, value: list[str]) -> list[str]:
+        for text in value:
+            Target.parse(text)
+        if len(set(value)) != len(value):
+            raise ValueError("lists the same model twice")
         return value
+
+    @property
+    def targets(self) -> list[Target]:
+        return [Target.parse(text) for text in self.models]
+
+
+class TaskGroup(Strict):
+    """Messages that mean something similar to the examples go to this group of models."""
+
+    examples: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(
+        min_length=1, max_length=40
+    )
+    group: str
 
 
 class Routing(Strict):
@@ -105,24 +165,69 @@ class Routing(Strict):
 
 
 class Chat(Strict):
-    # The model the built-in chat asks for. Light tasks still go to the light model.
+    # The model the Playground asks for, when the heavy group follows the agent's choice.
     model: str = "claude-opus-5-5"
+
+
+Name = Annotated[str, Field(pattern=NAME)]
 
 
 class Config(Strict):
     server: Server = Server()
-    providers: dict[str, Provider] = {
+    providers: dict[Name, Provider] = {
         "anthropic": Provider(base_url="https://api.anthropic.com", key_env="ANTHROPIC_API_KEY")
     }
-    default_provider: str = "anthropic"
-    tiers: Tiers = Tiers()
+    groups: dict[Name, Group] = {
+        "heavy": Group(models=["anthropic/*"]),
+        "light": Group(models=["anthropic/claude-haiku-5-5"]),
+    }
+    tasks: dict[Name, TaskGroup] = {}
     routing: Routing = Routing()
     chat: Chat = Chat()
 
+    @model_validator(mode="before")
+    @classmethod
+    def from_one_provider(cls, data: object) -> object:
+        """Read the first config format, which had one provider at a time and no groups."""
+        if not isinstance(data, dict) or "groups" in data:
+            return data
+        data = dict(data)
+        providers = data.get("providers") or {"anthropic": {}}
+        first = data.pop("default_provider", None) or next(iter(providers))
+        if first not in providers:
+            raise ValueError(f"default_provider '{first}' is not under providers")
+        light = (data.pop("tiers", None) or {}).get("light", "claude-haiku-5-5")
+        provider = providers[first]
+        names = (provider.get("models") if isinstance(provider, dict) else provider.models) or {}
+        chat = (data.get("chat") or {}).get("model", "claude-opus-5-5")
+        heavy = names.get(chat, AS_ASKED)
+        data["groups"] = {
+            "heavy": {"models": [f"{first}/{heavy}"]},
+            "light": {"models": [f"{first}/{names.get(light, light)}"]},
+        }
+        return data
+
     @model_validator(mode="after")
-    def default_exists(self) -> Config:
-        if self.default_provider not in self.providers:
-            raise ValueError(f"default_provider '{self.default_provider}' is not under providers")
+    def joined_up(self) -> Config:
+        for needed in ("heavy", "light"):
+            if needed not in self.groups:
+                raise ValueError(f"groups needs one called '{needed}'")
+        for name, group in self.groups.items():
+            for target in group.targets:
+                if target.provider not in self.providers:
+                    raise ValueError(f"group '{name}' uses unknown provider '{target.provider}'")
+                provider = self.providers[target.provider]
+                if target.model == AS_ASKED and provider.format == "openai":
+                    raise ValueError(f"{target} needs a model name: agents ask for Claude models")
+                if name == "light" and target.model == AS_ASKED:
+                    raise ValueError("the light group needs real model names, not *")
+                known = lookup(target.model)
+                if name == "light" and known and not known.can_be_light:
+                    names = ", ".join(n for n, m in MODELS.items() if m.can_be_light)
+                    raise ValueError(f"{target.model} cannot be light. Claude models: {names}")
+        for name, task in self.tasks.items():
+            if task.group not in self.groups:
+                raise ValueError(f"task '{name}' uses unknown group '{task.group}'")
         return self
 
 
@@ -159,6 +264,23 @@ def load_config() -> Config:
             where = ".".join(map(str, e["loc"])) or "config"
             lines.append(f"  {where}: {e['msg'].removeprefix('Value error, ')}")
         raise ConfigError(f"{path} has problems:\n" + "\n".join(lines)) from None
+
+
+def save_config(config: Config) -> None:
+    """Write the control page's changes. The file as the person last wrote it is kept as .bak."""
+    path = home() / "config.yaml"
+    top = "# Written by the modelgear control page. You can still edit it by hand.\n"
+    old = path.read_bytes() if path.exists() else b""
+    if old and not old.startswith(top.encode()):
+        write_private(path.with_name("config.yaml.bak"), old)
+    data = config.model_dump(exclude_defaults=True)
+    data["providers"] = {
+        name: p.model_dump(exclude_defaults=True) | {"auth": p.auth}
+        for name, p in config.providers.items()
+    }
+    data["groups"] = {n: g.model_dump(exclude_defaults=True) for n, g in config.groups.items()}
+    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+    write_private(path, (top + text).encode())
 
 
 def init_config() -> Path:

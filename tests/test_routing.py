@@ -153,12 +153,21 @@ def test_only_the_person_can_issue_a_command(agent, messages):
 def test_side_requests_are_never_downgraded(agent, kind):
     agent.ask(command("light"), prompt="p1")
     decision = agent.ask(say("is `rm -rf` ok?"), prompt="p1", kind=kind)
-    assert decision.sent == OPUS and decision.body is None
+    assert decision.sent == OPUS and decision.tier == "heavy"
 
 
-def test_unlabelled_requests_are_left_alone(router):
-    body = json.dumps({"model": OPUS, "messages": [say("what is this?")]}).encode()
-    assert router.decide({}, body).sent == OPUS
+def test_agents_that_say_nothing_about_themselves_are_routed_too(router):
+    def ask(*messages, agent="curl/8"):
+        body = json.dumps({"model": OPUS, "messages": list(messages)}).encode()
+        return router.decide({"user-agent": agent}, body)
+
+    first = say("what is this?")
+    assert ask(first).sent == HAIKU
+    assert ask(first, *TOOL_LOOP).reason == "same task"
+    assert ask(first, *TOOL_LOOP, say("design a compiler")).sent == OPUS
+    assert ask(say("design a compiler")).sent == OPUS
+    # An old Claude Code does not label its permission checks, so nothing of it may move.
+    assert ask(first, agent="claude-cli/2.1.12").sent == OPUS
 
 
 def test_background_notice_is_not_a_new_task(agent):
@@ -223,7 +232,7 @@ def test_after_compaction_the_old_size_is_forgotten(agent, router):
 )
 def test_requests_the_light_model_cannot_serve_stay_put(agent, body):
     decision = agent.ask(command("light", "what is this?"), **body)
-    assert decision.body is None
+    assert decision.tier == "heavy"
     assert decision.sent == body.get("model", OPUS)
 
 
@@ -405,7 +414,8 @@ def test_provider_names_replace_claude_names():
                 client.post("/v1/messages/count_tokens", json={**body, "model": OPUS})
                 client.post("/v1/messages/count_tokens", content=b"not json")
     sent = [r.json["model"] for r in provider.requests[:4]]
-    assert sent == ["small:free", "big:free", "unlisted", "big:free"]
+    # An agent can ask for Claude models this provider has never heard of.
+    assert sent == ["small:free", "big:free", "big:free", "big:free"]
     assert provider.requests[4].body == b"not json"
     assert provider.requests[0].header("authorization") == f"Bearer {KEY}"
     (row,) = recent(home() / "modelgear.db")

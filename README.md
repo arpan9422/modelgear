@@ -1,27 +1,69 @@
 # modelgear
 
-A local proxy that sends each coding task to the right model, using your own API keys. Hard tasks stay on the model you picked in Claude Code. Small ones go to a cheaper model.
+A local LLM router. Connect the model providers you use, group their models, and let modelgear send each task to the right group. Hard tasks go to your strong models and small ones to cheap ones. If a model is down or over its limit, the next one answers.
+
+It runs on your computer, uses your own API keys, and has a control page in your browser.
 
 > **Early development.** Routing works and is tested, but savings have not been measured yet, so we make no claims about them.
+
+## Start
+
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+uv run modelgear ui
+```
+
+This starts the router and opens its page:
+
+| Page | What you do there |
+|---|---|
+| Overview | See what goes where, check a message without sending it, connect your tools |
+| Providers | Add providers and keys |
+| Models | Choose the models in each group, their order, and test them |
+| Tasks | Send messages about one subject to a group you choose |
+| Requests | See which model answered each request, and why |
+| Playground | Chat through the router |
+
+## Providers
+
+Ready to add: Anthropic, OpenAI, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, Cerebras, Together AI, Fireworks, xAI, Sarvam AI, and Ollama and LM Studio on your own computer. Any other service that speaks the OpenAI or Anthropic format can be added by its address.
+
+Agents talk to modelgear in the Anthropic format. For providers that use the OpenAI format, modelgear translates messages, tools, images and streams both ways.
+
+Tested with real models so far: OpenRouter and Ollama. The others are built from their documentation and tested against a mock, so please report problems.
+
+## Groups of models
+
+There are always two groups, **heavy** and **light**. Add your own, such as one for coding. The models in a group can come from different providers.
+
+- **First one, then backups:** the first model answers, and the next one takes over if it fails. A failing model is left alone for a while, then tried again.
+- **New chats take turns:** each new conversation gets the next model and stays on it, which keeps its prompt cache.
+
+If every model in a group fails, heavy answers.
 
 ## How it chooses
 
 | Request | Goes to |
 |---|---|
-| A new task | Light if it is clearly small, otherwise your model |
+| A new task that matches one of your task groups | The models you chose for it |
+| Any other new task | Light if it is clearly small, otherwise heavy |
 | The rest of that task, and short replies such as "yes, go ahead" | The same model |
 | Subagents | Light, except planning ones |
 | Compaction | The conversation's current model, to reuse its cache |
-| Side requests, including auto mode's safety checks | Never changed |
+| Claude Code's side requests, including auto mode's safety checks | Heavy |
 
-- **Tasks are judged by meaning, on your computer.** A small trained model reads each new task in about 15 ms. Your prompts are not sent anywhere for this. If it is not sure, the task stays on your model.
+- **Tasks are judged by meaning, on your computer.** A small trained model reads each new task in about 15 ms. Your prompts are not sent anywhere for this. If it is not sure, the task goes to heavy.
 - **Nothing that is hard to undo goes light**, such as deleting data or touching production.
 - **Your commands win.** `/light` or `/heavy` lasts until `/auto`.
-- **Switching has to pay.** Changing model loses the prompt cache, so a large conversation moves only if the whole task gets at least 20% cheaper.
-- **Requests are not rewritten.** Only the model's name changes. If the light model rejects a request, the original is sent instead.
-- **You can check.** `modelgear explain` lists recent requests, where each went and why.
+- **Switching has to pay.** Changing model loses the prompt cache, so a large conversation moves to light only if the whole task gets at least 20% cheaper. Your own task groups skip this check.
 
-The light model is Claude Haiku 5.5. Change it, or turn routing off, in `~/.modelgear/config.yaml`.
+### Task groups
+
+Name a subject, give a few example messages, and choose a group of models. New messages with a similar meaning follow them.
+
+In our small test, with English examples on topics that played no part in the setup, about 7 in 10 matching messages were caught and no unrelated ones. A missed message is routed as usual. If one goes to the wrong place, the Tasks page can add it as an example. Languages with their own letters, such as Hindi, are recognised by those letters, not by meaning.
 
 ### How well does it judge?
 
@@ -32,18 +74,16 @@ On 200 prompts it never saw in training, 100 hard and 100 small:
 | Trained classifier | 1% (true rate probably 0% to 5%) | 72% |
 | Simple word rules | 3% | 51% |
 
-Read these with care: an AI model wrote and labelled the prompts, and real ones are messier. The model knows English only, so prompts in other scripts stay on your model. [training](training) has the data, the labelling guide and the scripts.
+Read these with care: an AI model wrote and labelled the prompts, and real ones are messier. The model knows English only, so prompts in other scripts go to heavy unless you add a task group for them. [training](training) has the data, the labelling guide and the scripts.
 
 The first start downloads a 35 MB language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5), MIT) from Hugging Face. Simple word rules stand in until it is ready. To always use those instead, set `classifier: words` under `routing` in the config.
 
-## Try it
+## Connect Claude Code
 
-Requires Python 3.11+, [uv](https://docs.astral.sh/uv/) and Claude Code 2.1.283 or later. Older versions work but are not routed, because they do not say what each request is for.
+Needs Claude Code 2.1.283 or later. Older versions work but are not routed, because they do not say what each request is for.
 
 ```sh
-uv sync
-uv run modelgear keys set anthropic     # asks for your API key without showing it
-uv run modelgear start                  # leave this running
+uv run modelgear start                  # leave this running, or use the terminal from `modelgear ui`
 uv run modelgear attach claude-code     # in a second terminal
 ```
 
@@ -53,15 +93,13 @@ uv run modelgear attach claude-code     # in a second terminal
 uv run modelgear detach claude-code
 ```
 
-## Chat with it
+At first, heavy is whichever Claude model you pick in Claude Code, and light is Claude Haiku 5.5. You can change both on the Models page.
 
-```sh
-uv run modelgear chat
-```
+## Connect another agent
 
-This opens a chat page in your browser, starting modelgear if needed. It is a small agent with five tools: a calculator, a clock, and listing, reading and writing files in `~/.modelgear/workspace`. Its messages go through the same router as Claude Code's, so you can see which model answered, and why, without attaching anything. Chats are kept only until you close the tab or stop modelgear.
+Any agent that speaks the Anthropic Messages format can use modelgear. Give it the address and local key shown on the Overview page. OpenAI-format agents are not supported yet.
 
-Your own agent can get the same routing. Send these headers with each request:
+Conversations are recognised by how they begin. For better routing, an agent can send these headers:
 
 | Header | Value |
 |---|---|
@@ -69,19 +107,24 @@ Your own agent can get the same routing. Send these headers with each request:
 | `x-modelgear-session` | Any ID that stays the same for one conversation |
 | `x-modelgear-task` | Any ID that changes with each new user message |
 | `x-modelgear-mode` | Optional: `auto`, `light` or `heavy` |
+| `x-modelgear-target` | Optional: one exact model, as `provider/model` |
 
-The reply then carries `x-modelgear-tier`, `x-modelgear-model` and `x-modelgear-reason`, URL-encoded. None of these reach the provider.
+The reply then carries `x-modelgear-tier`, `x-modelgear-provider`, `x-modelgear-model` and `x-modelgear-reason`, URL-encoded. None of these reach the provider.
 
-## Without Claude credits
+## The Playground
 
-Any provider that accepts the Anthropic Messages format works. [examples](examples) has ready-made configs: copy one to `~/.modelgear/config.yaml`, then save that provider's key, for example with `modelgear keys set openrouter`. Cost estimates in `modelgear explain` still use Claude prices.
+A small agent with five tools: a calculator, a clock, and listing, reading and writing files in `~/.modelgear/workspace`. Its messages go through the same router as everything else, so you can see which model answered, and why, before attaching anything. Chats are kept only until you close the tab or stop modelgear.
+
+## Settings file
+
+The page saves its changes to `~/.modelgear/config.yaml`, and keeps your last hand-written version next to it as `config.yaml.bak`. You can also edit the file yourself and restart. [examples](examples) has a free setup to copy. Cost figures in `modelgear explain` still use Claude prices, whichever model answers.
 
 ## Before you use it
 
 - **API keys only.** modelgear does not accept Claude Pro or Max logins. If you use a subscription today, requests through modelgear are billed to your API account instead, which may cost you more.
 - Prompts and replies are never saved or logged. Token counts, models and reasons are, in `~/.modelgear/modelgear.db`.
-- Your provider key stays in the system keychain. Claude Code only sees a local token.
-- Your code goes to whichever provider you configure.
+- Your provider keys stay in the system keychain. Your agents only see a local token.
+- Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it.
 - Anthropic does not support routing Claude Code to non-Claude models.
 - modelgear is an independent project and is not affiliated with Anthropic.
 
@@ -92,7 +135,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-The chat page lives in [ui](ui) and needs Node 22 or later. Its built copy in `src/modelgear/chat/page` is committed, so nobody else needs Node. After changing it, rebuild it:
+The control page lives in [ui](ui) and needs Node 22 or later. Its built copy in `src/modelgear/chat/page` is committed, so nobody else needs Node. After changing it, rebuild it:
 
 ```sh
 cd ui

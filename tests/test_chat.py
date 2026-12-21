@@ -19,6 +19,8 @@ from tests.test_config_and_cli import MemoryKeyring
 
 OPUS, HAIKU = "claude-opus-5-5", "claude-haiku-5-5"
 
+KEY_PATH = "/ui/api/providers/anthropic/key"
+
 
 @pytest.fixture
 def site():
@@ -243,7 +245,7 @@ def test_the_page_needs_signing_in(site):
 def test_other_local_pages_cannot_use_the_cookie(site, origin):
     del site.client.headers["origin"]
     headers = {"origin": origin} if origin else {}
-    r = site.client.post("/ui/api/key", json={"key": "sk-attacker"}, headers=headers)
+    r = site.client.put(KEY_PATH, json={"key": "sk-attacker"}, headers=headers)
     assert r.status_code == 403
     assert site.keys["anthropic"] == KEY
 
@@ -266,14 +268,14 @@ def test_the_page_may_not_load_anything_from_elsewhere(site):
 
 
 def test_a_saved_key_is_used_at_once_and_never_shown(site):
-    assert site.client.delete("/ui/api/key").status_code == 204
-    assert site.client.get("/ui/api/state").json()["keySource"] is None
+    assert site.client.delete(KEY_PATH).status_code == 200
+    assert site.client.get("/ui/api/state").json()["providers"][0]["keySource"] is None
     assert ask(site, "hi").status_code == 401
-    assert site.client.post("/ui/api/key", json={"key": "sk-new-secret"}).status_code == 204
+    assert site.client.put(KEY_PATH, json={"key": "sk-new-secret"}).status_code == 200
     ask(site, "hi")
     assert site.provider.requests[-1].header("x-api-key") == "sk-new-secret"
     assert "sk-new-secret" not in site.client.get("/ui/api/state").text
-    refused = site.client.post("/ui/api/key", json={"key": "sk-ant-oat01-x"})
+    refused = site.client.put(KEY_PATH, json={"key": "sk-ant-oat01-x"})
     assert refused.status_code == 400 and "subscription" in refused.text
 
 

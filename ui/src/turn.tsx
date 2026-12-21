@@ -8,7 +8,7 @@ import {
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Tool, ToolContent, ToolHeader } from "@/components/ai-elements/tool";
 import { cn } from "@/lib/utils";
-import type { ChatMessage, Route, Tier } from "./api";
+import { type ChatMessage, type Route, type Tier, title, tone } from "./api";
 
 const routeOf = (message?: ChatMessage): Route | undefined =>
   message?.parts.findLast((part) => part.type === "data-route")?.data;
@@ -91,7 +91,7 @@ export function Turn({
 
 const lane = (tier: Tier) => (tier === "light" ? 9 : 27);
 
-/** One stretch of the line down the side: left lane light, right lane heavy. */
+/** One stretch of the line down the side: left lane light, right lane heavy and your own groups. */
 function Track({ from, to, mark = false }: { from: Tier; to: Tier; mark?: boolean }) {
   const start = lane(from);
   const end = lane(to);
@@ -108,14 +108,14 @@ function Track({ from, to, mark = false }: { from: Tier; to: Tier; mark?: boolea
           />
         )}
         <line
-          stroke={mark ? `var(--${to})` : "var(--input)"}
+          stroke={mark ? tone(to).line : "var(--input)"}
           strokeWidth="3"
           x1={end}
           x2={end}
           y1={start === end ? 0 : 18}
           y2="100%"
         />
-        {mark && <circle cx={end} cy="18" fill={`var(--${to})`} r="6.5" />}
+        {mark && <circle cx={end} cy="18" fill={tone(to).line} r="6.5" />}
       </svg>
     </div>
   );
@@ -136,9 +136,7 @@ function RouteLine({
   return (
     <details className="group/route w-full text-sm">
       <summary className="flex list-none flex-wrap items-baseline gap-x-2 rounded-sm py-1 [&::-webkit-details-marker]:hidden">
-        <span className={cn("font-semibold", route.tier === "light" ? "text-light" : "text-heavy")}>
-          {route.tier === "light" ? "Light" : "Heavy"}
-        </span>
+        <span className={cn("font-semibold", tone(route.tier).text)}>{title(route.tier)}</span>
         <span className="break-all">{route.model}</span>
         <span className="text-muted-foreground underline decoration-dotted underline-offset-4 group-open/route:no-underline">
           Why?
@@ -147,6 +145,8 @@ function RouteLine({
       <dl className="mt-1 mb-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md bg-muted p-3">
         <dt className="text-muted-foreground">Reason</dt>
         <dd className="first-letter:uppercase">{reason}</dd>
+        <dt className="text-muted-foreground">Provider</dt>
+        <dd>{route.provider}</dd>
         <dt className="text-muted-foreground">Model calls</dt>
         <dd>{routes.length}</dd>
         {done && (

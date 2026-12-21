@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from modelgear.models import Model
@@ -94,6 +95,35 @@ class Body:
                     typed.append(text.strip())
             newest = newest or typed
         return "\n\n".join(newest), command
+
+    def opening(self) -> str:
+        """The start of the conversation, which stays the same for as long as it lasts."""
+        first = next((m for m in self.data["messages"] if m.get("role") == "user"), None)
+        return json.dumps([self.data.get("system"), first and first.get("content")])
+
+    def without_thinking(self, foreign: Callable[[str], bool]) -> dict | None:
+        """The request minus thinking another provider signed, or None if there is none.
+
+        Each provider accepts only its own, so this is the one edit we make to earlier messages.
+        """
+        if '"thinking"' not in self.text:
+            return None
+        messages, changed = [], False
+        for message in self.data["messages"]:
+            content = message.get("content")
+            if message.get("role") == "assistant" and isinstance(content, list):
+                kept = [
+                    block
+                    for block in content
+                    if block.get("type") != "thinking" or not foreign(block.get("signature") or "")
+                ]
+                if len(kept) != len(content):
+                    changed = True
+                    if not kept:
+                        continue
+                    message = {**message, "content": kept}
+            messages.append(message)
+        return {**self.data, "messages": messages} if changed else None
 
     def hour_cache(self) -> bool:
         return re.search(r'"ttl"\s*:\s*"1h"', self.text) is not None

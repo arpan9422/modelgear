@@ -5,8 +5,8 @@
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-/* Colour carries one meaning here: which model answered. Light is the blue of a quick gear,
-   heavy the plum of a slow, strong one. Everything else stays grey, so the two are easy to spot. */
+/* Colour carries one meaning here: which group of models. Light is the blue of a quick gear,
+   heavy the plum of a slow, strong one, and the person's own groups are green. The rest is grey. */
 :root {
   --paper: #eef1f4;
   --sheet: #ffffff;
@@ -17,6 +17,8 @@
   --light-wash: #dcecf7;
   --heavy: #7a2e4d;
   --heavy-wash: #f5e1e9;
+  --other: #4c6a1f;
+  --other-wash: #e6efd6;
   --fault: #a5301c;
 
   --background: var(--paper);
@@ -51,7 +53,9 @@
     --light-wash: #1d3d53;
     --heavy: #eb9dba;
     --heavy-wash: #4d2738;
-    --fault: #ff9d88;
+    --other: #b5d67c;
+  --other-wash: #33421e;
+  --fault: #ff9d88;
 
     --secondary: #2c3846;
     --muted: #2a3542;
@@ -84,6 +88,8 @@
   --color-light-wash: var(--light-wash);
   --color-heavy: var(--heavy);
   --color-heavy-wash: var(--heavy-wash);
+  --color-other: var(--other);
+  --color-other-wash: var(--other-wash);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

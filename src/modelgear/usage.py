@@ -36,6 +36,7 @@ class UsageTap:
     model: str | None = None
     usage: Usage = field(default_factory=Usage)
     complete: bool = False
+    signatures: list[str] = field(default_factory=list)  # of the reply's thinking blocks
     _buffer: bytearray = field(default_factory=bytearray)
     _skipping: bool = False
 
@@ -70,10 +71,12 @@ class UsageTap:
         if not line.startswith(b"data:"):
             return
         # Cheap check first: most events are text fragments that need no parsing.
-        if b"message_" not in line:
+        if b"message_" not in line and b"signature_delta" not in line:
             return
         event = self._parse(line[5:])
         kind = event.get("type")
+        if kind == "content_block_delta":
+            self._signed((event.get("delta") or {}).get("signature"))
         if kind == "message_start":
             self._message(event.get("message"))
         elif kind == "message_delta":
@@ -86,6 +89,13 @@ class UsageTap:
             if isinstance(model := message.get("model"), str):
                 self.model = model
             self.usage.update(message.get("usage"))
+            for block in message.get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "thinking":
+                    self._signed(block.get("signature"))
+
+    def _signed(self, signature: object) -> None:
+        if isinstance(signature, str) and signature:
+            self.signatures.append(signature)
 
     @staticmethod
     def _parse(raw: bytes) -> dict:

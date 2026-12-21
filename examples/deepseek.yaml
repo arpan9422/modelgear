@@ -1,7 +1,9 @@
-# DeepSeek, paid but cheap. It accepts Claude's model names itself: Opus becomes its Pro model
-# and Haiku its Flash model, so no name list is needed.
+# DeepSeek, paid but cheap. Its Anthropic-format address accepts Claude's model names: Opus becomes
+# its Pro model and Haiku its Flash model, so "*" (whatever the agent asks for) works here.
 providers:
   deepseek:
     base_url: https://api.deepseek.com/anthropic
 
-default_provider: deepseek
+groups:
+  heavy: {models: [deepseek/*]}
+  light: {models: [deepseek/claude-haiku-5-5]}

@@ -1,0 +1,33 @@
+# Costs nothing: free models through OpenRouter, with Ollama on this computer as a backup.
+# OpenRouter needs a key, but no credits. Accounts with little or no credit get 50 free requests
+# a day, 20 a minute (checked 2026-12-20). Free models are often busy, which is what backups are for.
+# Others: https://openrouter.ai/models?q=free
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api
+    auth: bearer
+  ollama:
+    base_url: http://localhost:11434/v1
+    format: openai
+    auth: none
+
+groups:
+  heavy:
+    models:
+      - openrouter/nvidia/nemotron-3.5-super-vl:free
+  light:
+    models:
+      - openrouter/nvidia/nemotron-3.5-lightning:free
+      - ollama/llama3.2:latest      # get it first with: ollama pull llama3.2
+  chores:
+    models:
+      - ollama/llama3.2:latest
+
+tasks:
+  git:
+    group: chores
+    examples:
+      - Write a commit message for these changes
+      - Summarise this diff in one line
+      - Suggest a branch name
+      - Undo my last commit but keep the files

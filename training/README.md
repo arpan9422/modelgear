@@ -29,6 +29,7 @@ Mixed requests take the label of their hardest part: "run the tests and fix what
 | `heldout.txt` | 200 prompts used only to measure the result, written first and on different subjects |
 | `train.py` | Embeds the prompts, trains, picks the threshold and writes `src/modelgear/classifier.json` |
 | `evaluate.py` | Measures the shipped classifier on `heldout.txt` |
+| `tasks.py` | Checks how similar a message must be to match a user's task group |
 
 Each `[category tier]` line labels the prompts under it. A literal `\n` stands for a new line.
 

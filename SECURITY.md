@@ -9,7 +9,9 @@ Use **Report a vulnerability** on the repository's Security tab. Do not open a p
 - It listens on this computer only, and refuses to start on any other address.
 - Every model request needs a local token, created on first use.
 - Requests with a foreign `Host` or `Origin` are refused, so web pages cannot reach it.
+- The control page needs a sign-in that only `modelgear ui` or `modelgear chat` opens. It can replace a provider key but never shows one.
+- A provider's key goes only to that provider's own address.
 - Tasks are classified on this computer. The only thing modelgear downloads is the classifier's language model, from Hugging Face, and it refuses a file whose checksum differs.
-- Provider keys are kept in the system keychain. Keys, tokens and prompts are never logged.
+- Provider keys are kept in the system keychain. Keys, tokens and prompts are never logged. The examples you write for task groups are saved in the settings file.
 
 It does not protect against other programs running under your own user account: they can read your files, including the local token.

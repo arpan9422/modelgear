@@ -1,27 +1,35 @@
-"""Chooses a model for each request and remembers the choice for the rest of the task.
+"""Chooses a group of models for each request and remembers the choice for the rest of the task.
 
-"Heavy" is whatever model the agent asked for, sent exactly as it arrived. "Light" is the cheaper
-model from the config. So routing can only lower the price of a request, never raise it.
+Groups come from the config. "heavy" is the safe one: anything unclear goes there, and it backs up
+every other group. When it holds "provider/*", it means whatever model the agent asked for, so
+routing can only lower the price of a request, never raise it.
 """
 
 from __future__ import annotations
 
+import hmac
+import json
+import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
-from urllib.parse import urlsplit
 
+from modelgear import translate
 from modelgear.classifier import FOLLOW_UP, Guess, by_words
-from modelgear.config import Config
+from modelgear.config import AS_ASKED, Config, Target
+from modelgear.health import Health
 from modelgear.message import Body
-from modelgear.models import Model, lookup
+from modelgear.models import MODELS, Model, lookup
 from modelgear.relay import Record
 from modelgear.store import Store
+from modelgear.tasks import Match
 
 # Starting guesses for the switch guard, until there is history to learn them from.
 CALLS_PER_TASK = 8
 OUTPUT_PER_CALL = 500
 CHANCE_OF_RETURN = 0.5
+# Stand in for models whose price we do not know.
+HEAVY_PRICE, LIGHT_PRICE = MODELS["claude-opus-5-5"], MODELS["claude-haiku-5-5"]
 
 
 @dataclass
@@ -33,6 +41,7 @@ class Conversation:
     override: str | None = None  # set by /heavy and /light, on the main conversation only
     context: int = 0  # tokens, as of the last reply
     caches: dict[str, dict] = field(default_factory=dict)  # model -> tokens, at, hour
+    turns: dict[str, str] = field(default_factory=dict)  # group -> the model whose turn it was
 
     def warm(self, model: str, now: float) -> int:
         cache = self.caches.get(model)
@@ -54,7 +63,9 @@ class Decision:
     confidence: float | None = None
     hour: bool = False
     id: int = 0
-    body: bytes | None = None  # set only when it differs from what the agent sent
+    provider: str = ""
+    # Every model that may answer, best first, each with the group it is there for.
+    plan: list[tuple[str, Target]] = field(default_factory=list)
 
 
 class Router:
@@ -64,43 +75,84 @@ class Router:
         store: Store,
         clock=time.time,
         classify: Callable[[str], Guess] = by_words,
+        match: Callable[[str], Match | None] = lambda text: None,
+        health: Health | None = None,
     ) -> None:
         self.classify = classify
-        self.light = config.tiers.light
-        self.light_model: Model = lookup(self.light)
-        self.settings = config.routing
-        host = urlsplit(config.providers[config.default_provider].base_url).hostname
-        # Other providers charge differently, so say whose prices an estimate used.
-        self.price_note = "" if host == "api.anthropic.com" else " at Claude prices"
+        self.match = match
+        self.health = health or Health()
         self.store = store
         self.clock = clock
+        self.salt = secrets.token_bytes(16)
+        self.dealt: dict[str, int] = {}  # group -> how many conversations it was given
+        self.configure(config)
         self.conversations = {
             key: Conversation(**state)
             for key, state in store.conversations.items()
             if state.keys() == Conversation.__dataclass_fields__.keys()
         }
 
+    def configure(self, config: Config) -> None:
+        self.config = config
+        self.settings = config.routing
+        self.groups = config.groups
+        self.targets = {name: group.targets for name, group in config.groups.items()}
+        # Whether heavy requests keep the model the agent chose.
+        self.follows = self.targets["heavy"][0].model == AS_ASKED
+
+        def claude_prices(target: Target) -> bool:
+            known = target.model == AS_ASKED or lookup(target.model)
+            return bool(known) and config.providers[target.provider].host == "api.anthropic.com"
+
+        exact = all(claude_prices(self.targets[name][0]) for name in ("heavy", "light"))
+        # Other providers charge differently, so say whose prices an estimate used.
+        self.price_note = "" if exact else " at Claude prices"
+        self.light_price = lookup(self.targets["light"][0].model) or LIGHT_PRICE
+
     def decide(self, headers: Mapping[str, str], raw: bytes) -> Decision:
         body = Body.parse(raw)
         # Our own names come first, for agents other than Claude Code. They are never forwarded.
         kind = headers.get("x-modelgear-kind") or headers.get("x-claude-code-request-class")
         session = headers.get("x-modelgear-session") or headers.get("x-claude-code-session-id")
+        task = headers.get("x-modelgear-task") or headers.get("x-claude-code-prompt-id")
+        if not kind and not session and "claude" not in headers.get("user-agent", "").lower():
+            # An agent that says nothing about itself. Tell its conversations apart by how they
+            # start. An old Claude Code is left out: its permission checks look the same.
+            kind = "main"
+            session = hmac.new(self.salt, body.opening().encode(), "sha256").hexdigest()[:16]
+            task = str(len(body.data["messages"]))
         agent = headers.get("x-claude-code-agent-id")
         decision = Decision(
             "heavy", "", body.model, body.model, kind, session, agent, hour=body.hour_cache()
         )
-        if not self.settings.enabled:
-            decision.reason = "routing is turned off in the config"
+        if pinned := headers.get("x-modelgear-target"):
+            target = Target.parse(pinned)
+            if target.provider in self.config.providers and target.model != AS_ASKED:
+                decision.kind = decision.session = None
+                decision.tier, decision.reason = "pinned", "asked for by name"
+                decision.plan = [("pinned", target)]
+                decision.provider, decision.sent = target.provider, target.model
+                return decision
+        if not self.follows and body.model.startswith("claude-haiku"):
+            decision.tier = "light" if self.usable("light", body) else "heavy"
+            decision.reason = "the agent asked for a small model"
+        elif not self.settings.enabled:
+            decision.reason = "routing is turned off"
         elif not kind or not session:
             decision.reason = "the agent did not say what kind of request this is"
         elif kind not in ("main", "subagent", "workflow", "compaction"):
             # Includes auto mode's permission checks, which must never move to a weaker model.
             decision.reason = "side request, kept on the model the agent chose"
+            if not self.follows:
+                decision.reason = "side request, never moved to a lighter model"
         else:
-            self._route(decision, headers, body)
+            self._route(decision, headers, body, task)
+        self._plan(decision, body)
         return decision
 
-    def _route(self, decision: Decision, headers: Mapping[str, str], body: Body) -> None:
+    def _route(
+        self, decision: Decision, headers: Mapping[str, str], body: Body, task: str | None
+    ) -> None:
         key = self.key(decision)
         main = self.conversations.setdefault(f"{decision.session}/", Conversation())
         talk = self.conversations.setdefault(key, Conversation())
@@ -108,7 +160,6 @@ class Router:
 
         if "x-claude-code-context-compacted" in headers:
             talk.context, talk.caches = 0, {}
-        task = headers.get("x-modelgear-task") or headers.get("x-claude-code-prompt-id")
         text, command, new_task = "", None, False
         if decision.kind == "main" and task and task != talk.task:
             text, command = body.prompt()
@@ -120,7 +171,7 @@ class Router:
         if command:
             main.override = None if command == "auto" else command
 
-        previous = talk.tier
+        previous = talk.tier if talk.tier in self.groups else "heavy"
         if decision.kind == "compaction":
             tier, reason = previous, "compaction, kept on the same model to reuse its cache"
         elif main.override:
@@ -135,13 +186,10 @@ class Router:
         else:
             tier, reason = self._classify(decision, talk, body, text)
 
-        if tier == "light" and (problem := self._not_light(body)):
+        if tier != "heavy" and (problem := self._not_in(tier, body)):
             tier, reason = "heavy", problem
         talk.tier = tier
         decision.tier, decision.reason = tier, reason
-        if tier == "light":
-            decision.sent = self.light
-            decision.body = body.with_model(self.light)
         self.store.save_conversation(key, asdict(talk))
         if main is not talk and command:
             self.store.save_conversation(f"{decision.session}/", asdict(main))
@@ -153,6 +201,9 @@ class Router:
         decision.category, decision.confidence = guess.category, guess.confidence
         if guess is FOLLOW_UP:
             return talk.tier, "follow-up, kept on the same model"
+        if guess.category != "hard to undo" and (found := self.match(text)):
+            decision.category, decision.confidence = found.task, None
+            return found.group, f"new task: matches your '{found.task}' tasks"
         if not guess.light:
             hard = "" if guess.confidence is None else ", looks hard"
             return "heavy", f"new task: {guess.category}{hard}"
@@ -163,25 +214,100 @@ class Router:
             return "heavy", f"{guess.category}, but {saving}"
         return "light", f"new task: {guess.category}, looks small, {saving}"
 
-    def _not_light(self, body: Body) -> str | None:
-        current = lookup(body.model)
-        if body.model == self.light:
-            return "already on the light model"
-        if current is None:
-            return f"no price known for {body.model}"
-        if current.input <= self.light_model.input:
-            return f"{body.model} is already as cheap as the light model"
-        if problem := body.blocker(self.light_model):
-            return f"the light model cannot take this request: {problem}"
-        return None
+    def preview(self, text: str) -> tuple[str, str]:
+        """Where a new conversation starting with this message would go."""
+        message = {"role": "user", "content": text}
+        raw = json.dumps({"model": self.config.chat.model, "messages": [message]})
+        body = Body.parse(raw.encode())
+        if not self.settings.enabled:
+            return "heavy", "routing is turned off"
+        decision = Decision("heavy", "", body.model, body.model)
+        tier, reason = self._classify(decision, Conversation(), body, text)
+        if tier != "heavy" and (problem := self._not_in(tier, body)):
+            return "heavy", problem
+        return tier, reason
+
+    def _not_in(self, group: str, body: Body) -> str | None:
+        """Why this request must stay heavy, whatever the task."""
+        first = self.targets[group][0]
+        if self.follows and body.model == first.model:
+            return f"already on the {group} model"
+        if self.follows and group == "light":
+            asked = lookup(body.model)
+            if asked is None:
+                return f"no price known for {body.model}"
+            if asked.input <= self.light_price.input:
+                return f"{body.model} is already as cheap as the light model"
+        if self.usable(group, body):
+            return None
+        return f"the {group} model cannot take this request: {self._blocker(first, body)}"
+
+    def usable(self, group: str, body: Body) -> list[Target]:
+        return [target for target in self.targets[group] if not self._blocker(target, body)]
+
+    def _blocker(self, target: Target, body: Body) -> str | None:
+        if self.config.providers[target.provider].format == "openai":
+            return translate.blocker(body.data)
+        if target.model == AS_ASKED:
+            return None
+        return body.blocker(lookup(target.model) or LIGHT_PRICE)
+
+    def _plan(self, decision: Decision, body: Body) -> None:
+        """List the models to try: the chosen group first, then heavy behind it."""
+        talk = self.conversations.get(self.key(decision)) if decision.kind else None
+        seen = set()
+        for group in dict.fromkeys((decision.tier, "heavy")):
+            targets = self.targets[group] if group == "heavy" else self.usable(group, body)
+            if self.groups[group].use == "turns" and len(targets) > 1:
+                targets = self._turn(group, targets, talk)
+            for target in self.health.order(targets):
+                if target.model == AS_ASKED:
+                    names = self.config.providers[target.provider].models
+                    target = Target(target.provider, names.get(body.model, body.model))
+                if target not in seen:
+                    seen.add(target)
+                    decision.plan.append((group, target))
+        first = decision.plan[0][1]
+        decision.provider, decision.sent = first.provider, first.model
+
+    def _turn(self, group: str, targets: list[Target], talk: Conversation | None) -> list[Target]:
+        """Give each conversation the next model, then leave it there to reuse its cache."""
+        names = [str(target) for target in targets]
+        given = talk.turns.get(group) if talk else None
+        if given in names:
+            at = names.index(given)
+        else:
+            count = self.dealt[group] = self.dealt.get(group, -1) + 1
+            # Skip models that are resting, or this conversation would be stuck with one.
+            awake = [i for i, t in enumerate(targets) if not self.health.rest(t)]
+            at = (awake or range(len(targets)))[count % len(awake or targets)]
+            if talk:
+                talk.turns[group] = names[at]
+        return targets[at:] + targets[:at]
+
+    def heavy_plan(self, model: str) -> list[tuple[str, Target]]:
+        """For requests we could not read well enough to route."""
+        decision = Decision("heavy", "", model, model)
+        for target in self.health.order(self.targets["heavy"]):
+            if target.model == AS_ASKED:
+                names = self.config.providers[target.provider].models
+                target = Target(target.provider, names.get(model, model))
+            decision.plan.append(("heavy", target))
+        return decision.plan
 
     def _worth_switching(
         self, decision: Decision, talk: Conversation, estimate: int
     ) -> tuple[bool, str]:
         """Compare finishing the task here with moving it, including the cost of moving back."""
-        current = lookup(decision.requested)
-        if current is None:
-            return False, f"no price known for {decision.requested}"
+        here, there = self.targets["heavy"][0], self.targets["light"][0]
+        if self.follows:
+            names = self.config.providers[here.provider].models
+            here = Target(here.provider, names.get(decision.requested, decision.requested))
+            current = lookup(decision.requested)
+            if current is None:
+                return False, f"no price known for {decision.requested}"
+        else:
+            current = lookup(here.model) or HEAVY_PRICE
         now = self.clock()
         context = talk.context or estimate
 
@@ -191,9 +317,9 @@ class Router:
             )
             return first + (CALLS_PER_TASK - 1) * model.cost(read=context, out=OUTPUT_PER_CALL)
 
-        stay = task_cost(current, talk.warm(decision.requested, now))
+        stay = task_cost(current, talk.warm(str(here), now))
         coming_back = current.cost(write=context, hour=decision.hour) - current.cost(read=context)
-        move = task_cost(self.light_model, talk.warm(self.light, now))
+        move = task_cost(self.light_price, talk.warm(str(there), now))
         saving = 1 - (move + CHANCE_OF_RETURN * coming_back) / stay
         size = f"{context / 1000:.0f}K tokens" if context >= 1000 else "under 1K tokens"
         if saving < self.settings.switch_margin:
@@ -206,13 +332,13 @@ class Router:
         talk = self.conversations.get(self.key(decision))
         if not talk or not decision.kind:
             return
-        if record.refused:
-            # The provider turned the light request down, so finish this task where it worked.
-            talk.tier = "heavy"
+        if record.group and record.group != decision.tier:
+            # Every model in the chosen group failed, so finish this task where it worked.
+            talk.tier = record.group
         cached = usage.cache_read + usage.cache_write
         if record.status == 200 and decision.kind not in ("compaction", "auxiliary"):
             talk.context = usage.input + cached + usage.output
-            talk.caches[decision.sent] = {
+            talk.caches[str(record.target or decision.plan[0][1])] = {
                 "tokens": cached,
                 "at": self.clock() - record.seconds,
                 "hour": decision.hour,
