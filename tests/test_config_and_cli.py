@@ -8,6 +8,7 @@ from keyring.backend import KeyringBackend
 from typer.testing import CliRunner
 
 from modelgear import cli
+from modelgear.build import fingerprint
 from modelgear.catalog import CATALOG
 from modelgear.config import (
     Config,
@@ -218,3 +219,16 @@ def test_bad_groups_name_the_problem(groups, hint):
 def test_every_known_provider_is_valid():
     for item in CATALOG.values():
         assert item.provider().base_url == item.base_url
+
+
+@pytest.mark.parametrize("build", [None, "something-else", fingerprint()])
+def test_the_page_opens_only_when_the_running_copy_is_current(build, run, monkeypatch):
+    """An old copy would serve the new page and leave it empty."""
+    opened = []
+    monkeypatch.setattr(cli, "running", lambda _: {"version": "1", "build": build})
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    result = run("ui")
+    if build == fingerprint():
+        assert result.exit_code == 0 and len(opened) == 1
+    else:
+        assert result.exit_code == 1 and not opened and "Ctrl+C" in result.output

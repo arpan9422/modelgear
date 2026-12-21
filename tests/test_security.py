@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from modelgear.app import create_app
+from modelgear.build import fingerprint
 from modelgear.config import Config
 from tests.conftest import KEY, TOKEN, serve
 
@@ -58,6 +59,7 @@ def test_foreign_origin_is_refused(stack, origin):
 def test_open_endpoints_reveal_nothing_sensitive(stack):
     r = httpx.get(f"{stack.url}/healthz")
     assert r.json()["name"] == "modelgear"
+    assert r.json()["build"] == fingerprint()
     assert TOKEN not in r.text and KEY not in r.text
     assert httpx.head(f"{stack.url}/api/hello").status_code == 200
     assert httpx.get(f"{stack.url}/docs").status_code in (401, 404)

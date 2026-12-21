@@ -17,6 +17,7 @@ import uvicorn
 
 from modelgear import __version__
 from modelgear.app import create_app
+from modelgear.build import fingerprint
 from modelgear.classifier import Classifier, by_words
 from modelgear.config import Config, ConfigError, home, init_config, load_config, local_token
 from modelgear.integrations import claude_code
@@ -65,13 +66,13 @@ def listening(config: Config) -> bool:
     return True
 
 
-def running(config: Config) -> str | None:
-    """The version of modelgear answering at the configured address, if any."""
+def running(config: Config) -> dict | None:
+    """What modelgear says about itself at the configured address, if it is there."""
     if not listening(config):
         return None
     try:
         data = httpx.get(f"{address(config)}/healthz", timeout=2, trust_env=False).json()
-        return data.get("version") if data.get("name") == "modelgear" else None
+        return data if data.get("name") == "modelgear" else None
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
 
@@ -88,7 +89,12 @@ def sign_in_link(config: Config) -> str:
 
 def show(page: str) -> None:
     config = load_config()
-    if running(config):
+    if found := running(config):
+        if found.get("build") != fingerprint():
+            raise ConfigError(
+                "modelgear was updated, but the old version is still running. Press Ctrl+C in the "
+                "terminal where it runs, then run this command again."
+            )
         webbrowser.open(f"{sign_in_link(config)}&page={page}")
         typer.echo("Opened modelgear in your browser.")
     else:
@@ -173,8 +179,8 @@ def serve(open_page: str | None = None) -> None:
 def status() -> None:
     """Show what is running, connected and configured."""
     config = load_config()
-    version = running(config)
-    typer.echo(f"Proxy        {f'running at {address(config)}' if version else 'not running'}")
+    found = running(config)
+    typer.echo(f"Proxy        {f'running at {address(config)}' if found else 'not running'}")
     state = claude_code.read_state()
     typer.echo(f"Claude Code  {'attached' if state else 'not attached'}")
     for name, provider in config.providers.items():

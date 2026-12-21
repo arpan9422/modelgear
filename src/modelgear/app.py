@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from modelgear import __version__, translate
+from modelgear.build import fingerprint
 from modelgear.chat.routes import chat_routes
 from modelgear.classifier import by_words
 from modelgear.config import AS_ASKED, Config, Provider, Target, home
@@ -91,9 +92,11 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         router.configure(new)
         match.configure(new.tasks)
 
+    build = fingerprint()  # of the code now in use, which may be replaced on disk later
+
     @app.get("/healthz")
     async def health_check() -> dict:
-        return {"name": "modelgear", "version": __version__}
+        return {"name": "modelgear", "version": __version__, "build": build}
 
     @app.head("/api/hello")
     async def hello() -> Response:
