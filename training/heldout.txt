@@ -1,0 +1,238 @@
+# Used only for measuring. Never train or tune on this file.
+[reading light]
+what does the parse_fasta function return when the file is empty?
+where is the tile map loaded in this game?
+which file defines the vaccination reminder email
+how many shaders do we have in assets/shaders
+show me the signature of Lexer.advance
+does the shipment model have a weight field?
+is there already a helper for converting pounds to kg
+list all the GenServers in lib/tracker
+what version of swift is this package using
+whats the default port for the telemetry service
+find where we set the camera's field of view
+tell me what the --no-cache flag on our build script does
+who calls release_container()?
+print the enum values for PetSpecies
+what's in the Makefile
+quick q, is the docking endpoint GET or POST
+look up which env var controls the log level in the scheduler
+summarise what crates/borrowck/src/lib.rs is for in two lines
+does anything still import legacy_geometry?
+give me the list of columns in the appointments table
+
+[explanation light]
+what is a monad, in one paragraph
+explain what a quaternion is used for in games
+what's the difference between a mutex and a semaphore?
+in rust what does the question mark operator do
+how do i reverse a string in elixir
+what does HTTP 418 mean
+what is the syntax for a guard let in swift
+explain codon tables to a beginner
+whats the difference between git fetch and git pull
+how do you write a multi-line comment in haskell
+what does the ampersand mean in this c declaration: int &x
+remind me how list comprehensions work in python
+what is a bill of lading?
+can you explain what idempotent means
+what's the big O of binary search
+
+[small-edit light]
+rename `dogs` to `patients` in clinic/models.py
+theres a typo in the loading screen, it says "Lodaing"
+change the jump height constant from 4.0 to 4.5
+add a docstring to compute_gc_content
+remove the unused import at the top of lexer.rs
+bump serde to 1.0.210
+make the "Track parcel" button say "Track shipment"
+sort the imports in sequence_utils.py
+set the default page size to 50
+delete the commented out block in player_controller.gd
+convert the tabs to spaces in scheduler.ex
+add a trailing newline to CHANGELOG
+update the copyright year in the footer
+make the invoice header bold
+swap the order of the two buttons on the checkout dialog
+add `node_modules` to gitignore
+turn this var into a const
+fix the indentation in docker-compose.yml
+add a type hint for the return value of load_genome
+replace the hardcoded "kg" with the UNIT constant on line 88
+
+[shell light]
+run cargo fmt
+start the emulator
+mix test please
+run the linter and show me the output
+create a new branch called feature/harbor-map
+install pandas
+push this to origin
+restart the redis container
+check which process is using port 4000
+show me the last 5 commits
+run the unit tests for the tokenizer only
+unzip assets.zip into the resources folder
+
+[git-text light]
+write a commit message for this
+write a PR description for the staged changes
+draft release notes from the last ten commits, short
+give me a one line changelog entry for the font fix
+squash commit message pls
+suggest a branch name for adding dark mode
+
+[tests light]
+add a test that parse_weight("5kg") returns 5
+write a unit test for the is_vowel helper
+add an assertion that the list is sorted
+rename test_1 to test_empty_genome
+
+[general light]
+translate "your parcel has arrived" to french
+what's the capital of mongolia
+write a two line birthday message for my coworker
+convert 72 fahrenheit to celsius
+whats 15% of 2380
+give me 5 name ideas for a puppy
+make this sentence more polite: send me the file now
+list the planets in order
+turn these notes into bullet points: milk eggs, call vet, book flight
+what day of the week was 1 january 2000
+write a haiku about rain
+is a tomato a fruit
+give me a simple recipe for pancakes
+fix the grammar: "he dont know nothing about it"
+whats a good synonym for important
+convert this list to json: red, green, blue
+write a short out of office reply for next week
+save a shopping list with rice, dal and onions to list.txt
+what time is it in tokyo right now
+how many days until 25 december
+write an excel formula that adds up column B
+summarise this in one sentence: The meeting moved from Tuesday to Thursday because the client is travelling.
+write a regex that matches a 6 digit number
+
+[debugging heavy]
+the parser drops the last token but only on windows, find out why
+pets show up twice in the waiting list after a reschedule. no idea where it comes from
+frame rate tanks to 12fps when more than 30 enemies spawn
+our nightly alignment job has been getting killed around chromosome 7, can you look into it
+thread 'main' panicked at 'already borrowed: BorrowMutError', src/ast.rs:212:18\nnote: run with RUST_BACKTRACE=1\nhelp
+containers sometimes get assigned to two ships at once
+the simulator gives different results every run even with the same seed
+customers in australia see their delivery date one day off
+memory keeps climbing in the tracker process until it restarts
+it worked yesterday and now every request from the mobile app gets a 403
+players fall through the floor when the game lags
+login randomly logs people out after a few minutes, please sort it out
+the totals on the freight invoice dont match the sum of the lines for some customers
+half the reminder texts never go out. logs look clean
+type inference loops forever on mutually recursive functions
+tests pass locally but fail in CI about one time in five
+search got really slow since the last release
+the app freezes when you rotate the phone during an upload
+
+[design heavy]
+design the data model for a vet clinic with multiple branches
+how should we structure the save game system so old saves keep working?
+we need to track ships in real time, what architecture would you use
+should we use an ECS or plain inheritance for our game entities
+propose an intermediate representation for this compiler
+i want to split the logistics monolith into services, where do i start
+what's the best way to store billions of genome variants and query by region
+come up with a permissions model for vets, nurses and receptionists
+design an API for third parties to book appointments
+how would you make the matchmaking service survive a region going down
+decide how offline edits should merge when the vet's tablet reconnects
+sketch an approach for hot reloading game scripts without losing state
+compare event sourcing and plain CRUD for shipment history and recommend one
+
+[planning heavy]
+write a plan to move us from swift 5 to swift 6 concurrency
+break the multiplayer feature into milestones with risks
+how do we get from one weekly release to daily deploys? make a plan
+plan the rollout of the new pricing engine without breaking existing contracts
+figure out what's left before we can launch the clinic app
+map out the steps to support a second game platform
+give me a strategy for cutting our cloud bill by 40%
+
+[feature heavy]
+add multiplayer to the game
+implement generics in the type checker
+build a booking calendar where clients can pick a vet and a free slot
+add support for splitting one order across several shipments
+implement undo and redo in the level editor
+add rate limiting per customer to the public API
+make the sequence viewer handle files bigger than memory
+create a plugin system for the editor
+let clinics refund part of an invoice, including the tax
+add offline mode to the driver app
+write a garbage collector for the runtime
+add an in-game economy with shops and inflation
+hook up stripe subscriptions with trials and proration
+implement a* pathfinding that handles moving obstacles
+build a dashboard that shows late shipments live
+
+[refactor heavy]
+refactor the physics code so it can run on the server too
+replace all the callbacks in the networking layer with async/await
+move the clinic app from sqlite to postgres without losing data
+get rid of the global state in the compiler driver
+this 3000 line GameManager needs splitting up
+upgrade us from phoenix 1.5 to 1.7 and fix whatever breaks
+extract the billing logic into its own package used by all three apps
+rewrite the aligner's inner loop in rust and keep the python API the same
+
+[security heavy]
+check whether one clinic can read another clinic's records
+review the file upload code for vulnerabilities
+someone found our api key in the game binary, what do we do
+is this safe against sql injection?\ndb.execute(f"select * from ships where name = '{name}'")\nand check the rest of the module too
+add two factor login
+audit how we store owner phone numbers
+
+[review heavy]
+review this diff and tell me if the locking is correct
+look over my borrow checker changes for soundness holes
+is there anything wrong with how we retry payments
+go through the scheduler and tell me what will break at 100x load
+
+[optimize heavy]
+make the variant caller at least twice as fast
+the port map takes 9 seconds to load, get it under 1
+cut the memory use of the level loader in half
+rework the query behind the shipment list, it does a full scan
+
+[tests heavy]
+write tests that cover the whole reschedule flow including time zones
+our test suite takes 40 minutes, make it fast
+set up property based testing for the parser and find bugs with it
+run the tests and fix everything that fails
+mock out the carrier API and write integration tests for every failure mode
+
+[shell heavy]
+rebase this onto main and resolve the conflicts
+set up CI for ios, android and the server from scratch
+get this running on kubernetes with zero downtime deploys
+clean up the production database, there's a lot of junk in it
+
+[general heavy]
+prove that there are infinitely many primes of the form 4k+3
+should i quit my job to start a company? here's my situation: 8 months savings, one kid
+write a detailed business plan for a mobile vet service
+i have three job offers with different equity, help me compare them properly
+work out a 12 week marathon training plan around my knee injury
+write a 1500 word essay on whether tariffs help local industry
+a train leaves at 3 going 60, another at 4 going 90 from the other end 400 km away and it stops for 20 minutes halfway, when do they meet
+analyse the attached sales figures and tell me why revenue dropped in march
+draft a contract for a freelance game artist including ip ownership
+help me figure out how to tell my team about the layoffs
+
+[unclear heavy]
+make it better
+it's not working
+same problem as before but in the other place
+can you take care of the harbor thing
+do the next one on the list
+clean this up

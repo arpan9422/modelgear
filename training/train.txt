@@ -1,0 +1,604 @@
+# See README.md for how these are labelled.
+[reading light]
+what does this function do?
+where is the login form component
+which file has the database settings
+list all the API routes
+how many tests do we have
+show me the User model
+does the cart class have a clear method?
+what version of react are we on
+where do we set the session timeout
+print the contents of config/settings.py
+what arguments does send_email take
+is there a dockerfile in this repo
+find the function that formats dates
+what's in the utils folder
+who calls get_current_user
+tell me what line 40 of server.go does
+which branch am i on
+what does the CACHE_TTL variable default to
+show me every TODO in the codebase
+explain the config loader
+summarize this file for me
+what is src/middleware/logger.ts for
+is the products table using soft deletes?
+whats the name of the queue the worker reads from
+does this project use eslint or biome
+look up the return type of fetchOrders
+where are the translations stored
+list the environment variables this app needs
+which package gives us the slugify function
+what does the build script do
+describe what the Invoice class holds
+find all files that mention stripe
+how long is the jwt valid for in our settings
+what port does the dev server run on
+open the readme and tell me how to install this
+which endpoint returns the order history
+what are the props of the Modal component
+what's the difference between the two config files here
+can you explain what this regex matches: ^\d{3}-\d{4}$
+walk me through what main.py does at startup
+does the checkout page load any fonts
+what fields are required in the signup form
+where's the css for the navbar
+show the last function in helpers.js
+what does status 3 mean in the orders enum
+could you tell me which test covers the discount code
+which license does this repo have
+how is the logo loaded
+what gets printed when I pass --verbose
+count the lines in app.py
+check if there's a favicon
+what table does the Customer entity map to
+
+[explanation light]
+what is a closure in javascript
+explain dependency injection in simple words
+what's the difference between let and const
+how do i sort a dictionary by value in python
+what does async await actually do
+what is a foreign key
+how do I center a div
+explain what a webhook is
+what does chmod 755 mean
+how do i undo my last git commit
+what is the difference between inner join and left join
+in go, what does defer do
+what's a race condition, in two sentences
+give me an example of a python decorator
+what does CORS stand for
+how do I exit vim
+what are generics in java used for
+explain big o notation like i'm five
+what does the spread operator do
+how do i check if a key exists in a map in go
+what is the default port for postgres
+difference between tcp and udp?
+what is semantic versioning
+how do you declare an array in bash
+what does 502 bad gateway mean
+explain what docker volumes are
+what's the use of __init__.py
+syntax for a switch statement in java
+how do I read a file line by line in node
+what is a jwt
+what does npm ci do differently from npm install
+explain the box model in css
+what is tail recursion
+how do i format a date as yyyy-mm-dd in javascript
+what is an ORM
+when should i use a tuple instead of a list
+what does the yield keyword do
+is python pass by reference or by value
+what is rate limiting
+explain migrations in django briefly
+what is oauth, just the basics
+what does SOLID stand for
+how to convert string to int in c#
+what is a cdn
+what's the shortcut to comment a line in vs code
+show me how to write a for loop in rust
+what does "deprecated" mean when i install a package
+explain what an index does in a database
+what is the event loop
+define technical debt
+
+[small-edit light]
+fix the typo in the README
+rename foo to bar
+change the button color to blue
+add a comment above this function
+remove the console.log on line 12
+update the version to 2.1.0
+make the heading say Welcome back
+fix the spelling of "recieve" everywhere
+add a missing semicolon in utils.js
+reformat this file
+change the timeout from 30 to 60 seconds
+delete the unused variable tmp
+add docstrings to the functions in math_utils.py
+move the import to the top of the file
+rename the file helpers.py to utils.py
+turn this into an arrow function
+sort these keys alphabetically
+make the logo a bit smaller
+capitalize the menu items
+add an alt attribute to the hero image
+swap the primary and secondary colours in the theme file
+set debug to false
+change the default language to english
+bump lodash to the latest patch version
+fix the lint warnings in this file
+remove trailing whitespace
+add "dist" to .gitignore
+replace double quotes with single quotes in index.js
+change the error message to "Please enter a valid email"
+make the footer text grey
+add a return type to getTotal
+rename the css class .btn-red to .btn-danger
+increase the font size on mobile to 16px
+put the constants in capitals
+update the link to the docs in the footer
+hide the banner
+remove the old phone number from the contact page
+add a blank line between these functions
+convert this function to use an f-string
+change max retries to 5
+add a placeholder to the search box
+extract the number 86400 into a constant called SECONDS_PER_DAY
+make this variable private
+uncomment the analytics line
+replace var with let in this file
+add a title attribute to that link
+use the existing formatPrice helper on this line
+correct the comment, it says ascending but the code sorts descending
+pin the node version to 22 in package.json
+drop the unused parameter from this function
+increase the padding around the card to 24px
+update the author name in setup.py
+add a missing key prop in this list
+order the css properties the way our other files do
+change the date format on the invoice to dd/mm/yyyy
+make the sidebar 20px wider
+
+[shell light]
+run the tests
+start the dev server
+install the dependencies
+run npm audit
+commit this
+push my changes
+pull the latest from main
+stop the server
+show git status
+build the project
+run the formatter
+delete the build folder
+kill whatever is running on port 3000
+create a virtual environment
+run the seed script
+check the node version
+open a new branch for this
+run test_login.py only
+restart the worker
+list the running docker containers
+make a folder called scripts
+copy .env.example to .env
+rerun the last command
+run a type check
+show me the diff
+download this csv with curl
+stash my changes
+tag this commit v1.4.0
+print the last 50 lines of the log
+check how much disk space is left
+
+[git-text light]
+write a commit message
+draft a pull request description for this branch
+summarize the changes since the last release for the changelog
+give this PR a title
+write release notes for 3.2
+commit message please, keep it under 50 characters
+reword my last commit message so it's clearer
+write a short summary of this diff
+turn this commit list into a changelog
+describe what this branch changes in one paragraph
+write a tag message for the 2.0 release
+what should I name this branch
+
+[tests light]
+add a test for the empty list case
+write a unit test for capitalize()
+add a test that checks sum(2, 2) is 4
+rename the test file to match the module
+add one more case with a negative number to this test
+write a simple test for the slugify helper
+skip this test for now
+update the snapshot for the header component
+change the expected value in this test to 42
+add a test that the page title is correct
+
+[general light]
+what's the capital of peru
+translate good morning to spanish
+convert 5 miles to kilometers
+what is 1499 times 12 plus 18 percent
+write a thank you note to my teacher
+who wrote pride and prejudice
+give me three synonyms for happy
+write a packing list for goa
+what's the weather usually like in london in april
+make this email shorter: Hi all, just writing to let everyone know that the office will be closed on Friday.
+fix the grammar in this sentence: she go to school yesterday
+write a caption for a photo of my dog at the beach
+what is the boiling point of water at sea level
+suggest a name for a coffee shop
+how many ounces in a pound
+write a short poem about the sea
+who won the world cup in 2018
+turn this into a table: anna 32, ben 27, carla 41
+write a reminder message about tomorrow's meeting
+what does "break a leg" mean
+list five fruits that are high in vitamin c
+what is 25% of 480
+give me a quick recipe for scrambled eggs
+write a one line bio for my profile, i'm a backend developer who likes cycling
+rewrite this in a friendlier tone: Submit the form by Monday.
+what time zone is new york in
+how do you say thank you in japanese
+write a tweet announcing our new blog post
+alphabetize this list: pear, apple, fig, banana
+tell me a joke
+what's the best name for my cat, she's orange
+explain photosynthesis simply
+save these three tasks to todo.txt: call bank, buy milk, pay rent
+what's today's date
+summarize this paragraph in one line
+write an invitation for a birthday party on saturday
+is 97 a prime number
+convert this to uppercase: hello world
+how tall is mount everest
+make a list of things to bring to a picnic
+read notes.txt and tell me what it says
+what files do i have
+calculate the average of 12, 15, 22 and 31
+give me a random number between 1 and 100
+explain quantum entanglement in simple terms
+write a sql query that selects all users created today
+write a python one liner to flatten a list
+write a regex for an email address
+write a bash loop that prints 1 to 10
+write a function that checks if a number is even
+give me the curl command to post json to an endpoint
+write hello world in kotlin
+create a json object with name, age and city
+make a css class for a red rounded button
+create an empty file called notes.md
+write a cron expression for every monday at 9am
+create a list of the days of the week in french
+write a function to convert celsius to fahrenheit
+build me a one row html table with name and email
+fix this json, it's missing a closing bracket: {"a": 1
+why is the sky blue?
+why do we use version control
+should I use == or === in javascript
+what's the best way to boil an egg
+compare apples and oranges in terms of calories
+who is the best selling music artist ever
+what is the error code for unauthorized in http
+implement a function that adds two numbers
+debug mode, how do i turn it on in flask
+what does the security tab show in chrome devtools
+is there a plan b meaning in english
+define the word architecture
+what is machine learning
+write a two sentence product description for a steel water bottle
+how do you spell accommodate
+give me a title for a blog post about running
+what does "design system" mean
+quick check: does 0.1 + 0.2 equal 0.3 in floating point
+
+[reading light]
+whats the primary key on the payments table
+does anyone still use the old mailer class? just list the files
+tell me which linter rules are turned off
+show me where the error page is defined
+which redis key holds the cart
+explain what the retry decorator in utils does
+
+[debugging heavy]
+why does the login test fail?
+the checkout page crashes when the cart is empty
+fix the race condition in the worker
+users are getting logged out randomly
+TypeError: Cannot read properties of undefined (reading 'map')\n    at ProductList (ProductList.jsx:14:22)\nwhat's going on
+emails are being sent twice and i can't figure out why
+the api returns 500 but only in production
+our memory usage keeps growing until the pod gets killed
+find out why the numbers on the dashboard don't match the report
+the websocket disconnects every 60 seconds
+something is wrong with the date filter, it skips the last day of the month
+the build broke after i merged main, please fix it
+debug this, i've been stuck all day
+search results come back in a different order each time
+the app is slow and i don't know where to look
+payments fail for some users with a timeout, investigate
+images don't load on safari
+Traceback (most recent call last):\n  File "app/tasks.py", line 88, in process\n    result = future.result()\nconcurrent.futures._base.CancelledError
+the queue is stuck and jobs aren't processing
+my recursive function hits the stack limit on some inputs, not all
+uploads over 10mb hang forever
+there's a deadlock somewhere in the order service
+cache seems to return another user's data sometimes!!
+the cron job didn't run last night, find the root cause
+prices are off by one cent on some orders
+page flickers on every navigation and hydration errors in the console
+the tests are flaky, figure out which ones and fix them
+after the upgrade nothing renders and there is no error
+the container starts and then exits with code 137
+sometimes two people can book the same seat
+stock goes negative during sales
+the report takes forever on the last week of each month only
+fix the bug where the total is wrong after removing an item
+autocomplete stopped working for names with accents
+requests to the payment provider intermittently return 401 even though the key is right
+the mobile menu won't close and it also breaks scrolling, can you fix both
+nginx gives 502 when we deploy but it goes away after a few minutes
+events arrive out of order and corrupt the balance
+our kafka consumer lags behind every afternoon
+error: segmentation fault (core dumped), happens about once a day
+it says connection pool exhausted under load
+the webhook handler runs but nothing gets saved
+ios app crashes on launch for some users, here's the stack trace
+why is my query not using the index
+data disappears from the form when you go back
+the second deploy always fails and the first always works, no idea why
+the graph is showing the wrong timezone for half our customers
+look into why signups dropped to zero at 3am
+CPU sits at 100% after a few hours
+the migration ran halfway and now the app won't start
+
+[design heavy]
+design a schema for an online store
+what is the best architecture for a chat app with a million users?
+should we use graphql or rest for the new service
+how should we handle authentication across our three apps
+design a caching layer for the product catalogue
+propose a folder structure for a large monorepo
+what's the right way to model recurring events in the database
+i need a system for sending notifications by email, sms and push. how would you build it
+sql or nosql for a social feed? think it through
+how can we make this service highly available
+design the api for a file sharing product
+come up with a strategy for multi tenant data isolation
+which message queue fits our needs, and why
+how should errors be handled across the whole app
+sketch an event driven design for order processing
+we're deciding between microservices and a modular monolith, help us choose
+design a rate limiter that works across many servers
+what would a good permission system look like for teams and projects
+design a url shortener that handles 10k writes a second
+how do we version our public API without breaking clients
+model a booking system with cancellations, waitlists and partial refunds
+how would you structure state management in this app
+think about how we should store audit logs for seven years
+design a search feature with filters, typo tolerance and ranking
+what are the trade-offs of moving our sessions from redis to jwt
+propose a data pipeline that ingests logs from 200 servers
+how should the frontend and backend share types
+design a component library that three teams will use
+pick a database for time series data and justify it
+how do we make our background jobs safe to run twice
+should our mobile app be native, react native or flutter
+design a feature flag service
+what would you change about our current architecture and why
+design a leaderboard that updates in real time
+figure out the best way to sync data between the crm and our app
+
+[planning heavy]
+make a plan for migrating from javascript to typescript
+plan the next sprint based on these tickets
+how should we approach rewriting the billing system
+write an implementation plan for single sign on
+break this project into tasks with estimates
+create a roadmap for the next two quarters
+plan a zero downtime database migration
+what do we need to do before launch?
+outline the steps to move from heroku to aws
+give me a detailed plan to add internationalization to the whole site
+think through the risks of upgrading the framework now
+work out how to split this feature across two developers
+plan how to deprecate the v1 api
+come up with a testing strategy for this repo
+how do we get this codebase ready for open source
+make a step by step plan to learn system design in three months
+prepare a disaster recovery plan
+plan the data model changes and the order we ship them in
+
+[feature heavy]
+implement user registration with email verification
+add dark mode to the whole app
+build a comments section with replies and moderation
+create a rest api for managing invoices
+add search to the admin panel
+integrate google login
+build me a todo app with a backend
+implement pagination, sorting and filtering on the orders table
+add real time notifications
+make a kanban board with drag and drop
+write a script that syncs our contacts with hubspot every hour
+add csv import with validation and error reporting
+create a landing page for our product
+implement role based access control
+add a shopping cart that survives a page reload
+build a command line tool that backs up a folder to s3
+let users upload a profile picture and crop it
+set up background jobs for sending emails
+create a chrome extension that saves articles
+implement an lru cache with expiry that is thread safe
+add multi language support
+write a parser for this log format and load it into postgres
+create an onboarding flow with five steps
+add a payment page using razorpay
+implement autosave with conflict handling
+generate a pdf invoice after each payment and email it
+write a web scraper that collects prices from ten sites every day
+add keyboard shortcuts across the app
+make the site work offline
+build a recommendation engine for our shop
+implement websockets for the live chat
+write a discord bot that manages our events
+create an admin dashboard with charts and exports
+add two way calendar sync
+implement a diff viewer
+support multiple currencies everywhere we show a price
+build a snake game with levels and a high score table
+add an approval step before orders are shipped
+implement soft delete across all our models
+build an agent that can call tools and remembers past chats
+make our api support bulk updates with partial failure
+write a compiler for a tiny language
+add usage based billing
+
+[refactor heavy]
+refactor the auth module
+rewrite this class component tree with hooks
+clean up the order service, it's a mess
+convert the project from commonjs to es modules
+split this 2000 line file into modules
+migrate from mysql to postgres
+replace moment with date-fns across the codebase
+remove the circular dependency between users and orders
+restructure the api so controllers have no business logic
+move all inline styles to the design system
+upgrade the app from vue 2 to vue 3
+turn this script into a proper package with tests
+port this python service to go
+merge these two similar services into one
+make the codebase strict mode clean in typescript
+upgrade django from 3.2 to 5 and fix everything that breaks
+rename the Account concept to Workspace everywhere, including the database and the api
+decouple the payment code from stripe so we can add other providers
+rewrite the state layer without redux
+change our primary keys from integers to uuids
+
+[security heavy]
+review our login for security problems
+is this code vulnerable to xss, and if so fix it
+add encryption for stored credit card details
+check our api for authorization holes
+rotate all our secrets without downtime
+how do we protect the admin area properly
+we got a report that anyone can view invoices by changing the id
+harden the server config
+implement password reset securely
+audit the dependencies and deal with the serious issues
+make sure we comply with gdpr when a user asks for deletion
+write the code that checks webhook signatures
+someone is brute forcing our login, stop them
+review the permissions on our s3 buckets and iam roles
+
+[review heavy]
+review this pull request
+do a code review of the whole payments folder
+is this implementation correct?
+what edge cases am i missing here
+check my concurrency logic for mistakes
+critique this architecture
+find problems in this design doc
+go over my changes and tell me if anything could break in production
+is this the right approach or is there something better
+review the error handling in the import job
+
+[optimize heavy]
+make this query faster
+the homepage takes 6 seconds to load, improve it
+optimize the image pipeline
+reduce our bundle size by half
+speed up the ci pipeline
+this loop is O(n^2), find a better algorithm
+cut our aws bill
+make the export handle a million rows without running out of memory
+improve the lighthouse score to 95
+profile the api and fix the three slowest endpoints
+tune postgres for our workload
+
+[tests heavy]
+write tests for the whole checkout flow
+increase test coverage to 90%
+set up end to end tests with playwright
+fix the failing tests
+run the tests and fix the failures
+run the linter and the tests, then fix anything that comes up
+write a load test that simulates black friday
+add integration tests for the payment webhooks, including retries and duplicates
+figure out why coverage dropped and add what's missing
+design a test suite for this module that would catch regressions
+
+[shell heavy]
+set up ci/cd with github actions, staging and production
+deploy this to aws
+dockerize the whole app with separate services
+configure nginx with ssl, caching and load balancing
+write terraform for our infrastructure
+resolve these merge conflicts
+get the app running on my new laptop, it keeps failing
+clean up git history and remove the leaked key from every commit
+set up monitoring and alerts for all services
+restore the database from last night's backup into production
+drop the old tables that nobody uses anymore
+move our dns and email to a new provider
+
+[general heavy]
+prove that the square root of 2 is irrational
+write a business plan for a food delivery startup
+help me decide between buying and renting a house, here are my numbers
+write an essay comparing two economic theories
+plan a 10 day trip to japan for four people on a tight budget
+solve this: three people share a room, each pays 10, the clerk returns 5 and keeps 2, where is the missing dollar? explain rigorously
+analyse this contract and point out the risks
+create a study plan for my exams with 12 subjects and 6 weeks
+write a short story of about 2000 words with a twist
+help me negotiate my salary, here's the offer and my situation
+make a marketing strategy for our app launch
+write a research proposal on battery recycling
+work out the optimal way to schedule 14 nurses over 4 weeks with these constraints
+derive the formula for compound interest and explain each step
+review my cv and rewrite it for a product manager role
+what are the legal implications of using scraped data to train a model
+figure out how much tax i owe from these figures
+there are 12 balls and one is a different weight, find it in 3 weighings
+write a speech for my sister's wedding, here are ten stories about her
+compare these three insurance policies and recommend one
+should we raise money now or wait, think about it carefully
+design a workout and diet program for a diabetic beginner
+find the flaw in this argument
+interpret these survey results and suggest what we should do next
+estimate how many piano tuners work in chicago and show your reasoning
+write a grant application for our school garden
+
+[unclear heavy]
+fix it
+hmm
+improve this
+it's broken again
+can you help me with this project
+finish what we started
+handle the rest
+that's not what i meant, try a different way
+do the same for the other modules
+make it production ready
+look into this
+something feels off here
+continue with the bigger change we talked about
+help
+make this work
+this is wrong
+i need this done by tonight
+take a look at the thing sam mentioned
+now the other one
+make the code nicer
+sort this out

@@ -1,0 +1,13 @@
+# Free models through OpenRouter. Needs an OpenRouter key, but no credits.
+# Accounts with little or no credit get 50 free requests a day, 20 a minute (checked 2026-12-20).
+# Free models are often busy (error 429). Others: https://openrouter.ai/models?q=free
+# Claude Code still says "claude-..." on screen: modelgear swaps in the names below.
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api
+    auth: bearer
+    models:
+      claude-opus-5-5: nvidia/nemotron-3.5-super-vl:free   # heavy tasks
+      claude-haiku-5-5: nvidia/nemotron-3.5-lightning:free  # light tasks
+
+default_provider: openrouter

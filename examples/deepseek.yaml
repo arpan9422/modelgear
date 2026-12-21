@@ -1,0 +1,7 @@
+# DeepSeek, paid but cheap. It accepts Claude's model names itself: Opus becomes its Pro model
+# and Haiku its Flash model, so no name list is needed.
+providers:
+  deepseek:
+    base_url: https://api.deepseek.com/anthropic
+
+default_provider: deepseek
