@@ -45,7 +45,8 @@ export type GroupModel = {
   // Whether it can see images. null when modelgear cannot tell.
   images: boolean | null;
   ready: boolean;
-  resting: { status: number; seconds: number } | null;
+  resting: { status: number; seconds: number; why: string } | null;
+  allowance: string | null;
 };
 
 export type HelperRun = {
@@ -69,11 +70,18 @@ export type Helper = {
   edits: boolean;
   commands: boolean;
   minutes: number;
+  allowed: string;
+  sandboxed: boolean;
+  signIn: string;
   runs: number;
   last: HelperRun | null;
 };
 
-export type Group = { name: string; use: "order" | "turns"; models: GroupModel[] };
+export type Group = {
+  name: string;
+  use: "order" | "turns";
+  models: GroupModel[];
+};
 export type Task = { name: string; examples: string[]; group: string };
 
 export type State = {
@@ -82,6 +90,7 @@ export type State = {
   catalog: KnownProvider[];
   groups: Group[];
   tasks: Task[];
+  corrections: Correction[];
   routing: boolean;
   classifier: "loading" | "trained" | "words";
   claudeCode: boolean;
@@ -108,6 +117,16 @@ export type RequestRow = {
   output: number;
   thinking: number | null;
   first: number | null;
+  correctTo: "light" | "heavy" | null;
+};
+
+/** A task the user said went to the wrong group. Only its fingerprint is kept, never its text. */
+export type Correction = {
+  id: string;
+  at: number;
+  tier: "light" | "heavy";
+  was: "light" | "heavy";
+  category: string;
 };
 
 /** A request as the live view sees it: while it runs, and for a while after. */
@@ -165,13 +184,20 @@ export class SignedOut extends Error {
 export async function problem(response: Response): Promise<string> {
   try {
     const data = await response.json();
-    return data.error?.message ?? "Check what you typed. Something in it is not allowed.";
+    return (
+      data.error?.message ??
+      "Check what you typed. Something in it is not allowed."
+    );
   } catch {
     return `modelgear answered with error ${response.status}.`;
   }
 }
 
-export async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function call<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/ui/api/${path}`, {
@@ -182,7 +208,9 @@ export async function call<T>(path: string, method = "GET", body?: unknown): Pro
       }),
     });
   } catch {
-    throw new Error("modelgear is not running. Start it again with: modelgear ui");
+    throw new Error(
+      "modelgear is not running. Start it again with: modelgear ui",
+    );
   }
   if (response.status === 401) throw new SignedOut();
   if (!response.ok) throw new Error(await problem(response));
@@ -211,7 +239,11 @@ export const tone = (tier: Tier) =>
     : tier === "heavy"
       ? { text: "text-heavy", wash: "bg-heavy-wash", line: "var(--heavy)" }
       : tier === "pinned"
-        ? { text: "text-foreground", wash: "bg-muted", line: "var(--muted-foreground)" }
+        ? {
+            text: "text-foreground",
+            wash: "bg-muted",
+            line: "var(--muted-foreground)",
+          }
         : { text: "text-other", wash: "bg-other-wash", line: "var(--other)" };
 
 export type PageProps = {

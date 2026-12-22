@@ -129,21 +129,25 @@ def claude(*args: str) -> subprocess.CompletedProcess | None:
 
 
 def wants_server(state: dict | None) -> bool:
-    return bool(found_helpers()) and not (state or {}).get("server")
+    """Project notes need the tool server even when no helper is installed."""
+    return not (state or {}).get("server")
 
 
 def add_server() -> str | None:
-    """Add the tool server for helpers. Returns why it was not added, if it was not."""
+    """Add the tool server for notes and helpers. Returns why it was not added, if it was not."""
     found = claude("mcp", "get", SERVER)
     if found is None:
-        return "Claude Code's `claude` command was not found, so helpers were not added."
+        return (
+            "Claude Code's `claude` command was not found, so project notes and helpers were "
+            "not added."
+        )
     if found.returncode == 0:
         return f"Claude Code already has a tool server called {SERVER}, so it was left alone."
     # As an argument: Claude Code refuses JSON on standard input when run inside a session.
     added = claude("mcp", "add-json", "--scope", "user", SERVER, json.dumps(server_spec()))
     if added is None or added.returncode != 0:
         said = (added.stderr or added.stdout).strip()[:300] if added else "no answer"
-        return f"Adding the tool server for helpers failed: {said}"
+        return f"Adding the tool server for notes and helpers failed: {said}"
     return None
 
 
@@ -203,8 +207,9 @@ def changes(base_url: str, token: str) -> list[str]:
         lines.append(f"New commands {names} in {command_path('x').parent}")
     if wants_server(read_state()):
         names = " and ".join(h.label for h in found_helpers())
+        helped = f" and hand tasks to {names}" if names else ""
         lines.append(
-            f"New tool server '{SERVER}' in Claude Code, so it can hand tasks to {names} "
+            f"New tool server '{SERVER}' in Claude Code, so it can keep project notes{helped} "
             "(runs: claude mcp add-json --scope user)"
         )
     return lines

@@ -1,11 +1,31 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { type PageProps, slug, type Task, title, tone, type Tried } from "./api";
-import { Choose, Fault, GroupName, groupOptions, Heading, Popup, TryIt, useAction } from "./parts";
+import {
+  type PageProps,
+  slug,
+  type Task,
+  title,
+  tone,
+  type Tried,
+} from "./api";
+import {
+  Choose,
+  Fault,
+  GroupName,
+  groupOptions,
+  Heading,
+  Popup,
+  TryIt,
+  useAction,
+} from "./parts";
 import { Field } from "./providers";
 
 /** Starting points. People should replace the examples with messages of their own. */
@@ -50,17 +70,24 @@ const IDEAS: { name: string; examples: string[] }[] = [
 ];
 
 export function Tasks({ state, change }: PageProps) {
-  const [editing, setEditing] = useState<{ task: Task; isNew: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ task: Task; isNew: boolean } | null>(
+    null,
+  );
   const [tried, setTried] = useState<Tried | null>(null);
   const { fault, run } = useAction();
-  const ideas = IDEAS.filter((idea) => !state.tasks.some((task) => task.name === idea.name));
-  const matched = tried && state.tasks.find((task) => tried.reason.includes(`'${task.name}'`));
+  const ideas = IDEAS.filter(
+    (idea) => !state.tasks.some((task) => task.name === idea.name),
+  );
+  const matched =
+    tried &&
+    state.tasks.find((task) => tried.reason.includes(`'${task.name}'`));
 
   return (
     <>
       <Heading name="Tasks">
-        Send messages about one subject to models you choose. Give a few examples, and messages that
-        mean something similar will follow them. Everything else goes to light or heavy as usual.
+        Send messages about one subject to models you choose. Give a few
+        examples, and messages that mean something similar will follow them.
+        Everything else goes to light or heavy as usual.
       </Heading>
 
       <TryIt
@@ -75,7 +102,10 @@ export function Tasks({ state, change }: PageProps) {
                   onClick={async () => {
                     const { group, examples } = task;
                     const body = { group, examples: [...examples, text] };
-                    if (await run(() => change(`tasks/${task.name}`, "PUT", body))) again();
+                    if (
+                      await run(() => change(`tasks/${task.name}`, "PUT", body))
+                    )
+                      again();
                   }}
                   size="sm"
                   type="button"
@@ -103,12 +133,15 @@ export function Tasks({ state, change }: PageProps) {
               <div className="mr-auto min-w-0 flex-1 basis-64">
                 <h2 className="font-medium">
                   {title(task.name)}{" "}
-                  <span className="font-normal text-muted-foreground">goes to</span>{" "}
+                  <span className="font-normal text-muted-foreground">
+                    goes to
+                  </span>{" "}
                   <GroupName name={task.group} />
                 </h2>
                 <p className="mt-1 text-muted-foreground text-sm">
                   Like “{task.examples.slice(0, 3).join("”, “")}”
-                  {task.examples.length > 3 && ` and ${task.examples.length - 3} more`}
+                  {task.examples.length > 3 &&
+                    ` and ${task.examples.length - 3} more`}
                 </p>
               </div>
               <div className="flex gap-1">
@@ -122,7 +155,9 @@ export function Tasks({ state, change }: PageProps) {
                 </Button>
                 <Button
                   aria-label={`Delete ${task.name}`}
-                  onClick={() => run(() => change(`tasks/${task.name}`, "DELETE"))}
+                  onClick={() =>
+                    run(() => change(`tasks/${task.name}`, "DELETE"))
+                  }
                   size="sm"
                   variant="ghost"
                 >
@@ -135,13 +170,55 @@ export function Tasks({ state, change }: PageProps) {
       )}
       <Fault>{fault}</Fault>
 
+      {state.corrections.length > 0 && (
+        <section className="mt-8">
+          <h2 className="font-semibold text-xl tracking-tight">
+            Your corrections
+          </h2>
+          <p className="mt-1 max-w-2xl text-muted-foreground">
+            Tasks you moved with /heavy, /light or the Requests page. New tasks
+            that mean nearly the same follow them. Only the classifier's numbers
+            for each task are kept, never its text.
+          </p>
+          <ul className="mt-3 divide-y rounded-xl bg-card">
+            {state.corrections.map((fix) => (
+              <li
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3"
+                key={fix.id}
+              >
+                <span className="mr-auto">
+                  {new Date(fix.at * 1000).toLocaleDateString(undefined, {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                  {fix.category && `, judged “${fix.category}”`}: moved from{" "}
+                  <GroupName name={fix.was} /> to <GroupName name={fix.tier} />
+                </span>
+                <Button
+                  aria-label="Forget this correction"
+                  onClick={() =>
+                    run(() => change(`corrections/${fix.id}`, "DELETE"))
+                  }
+                  size="sm"
+                  variant="ghost"
+                >
+                  Forget
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="mt-8">
         <h2 className="font-semibold text-xl tracking-tight">Add tasks</h2>
         <div className="mt-3 flex flex-wrap gap-2">
           {ideas.map((idea) => (
             <Button
               key={idea.name}
-              onClick={() => setEditing({ task: { ...idea, group: "light" }, isNew: true })}
+              onClick={() =>
+                setEditing({ task: { ...idea, group: "light" }, isNew: true })
+              }
               variant="secondary"
             >
               {title(idea.name)}
@@ -149,7 +226,10 @@ export function Tasks({ state, change }: PageProps) {
           ))}
           <Button
             onClick={() =>
-              setEditing({ task: { name: "", examples: [], group: "light" }, isNew: true })
+              setEditing({
+                task: { name: "", examples: [], group: "light" },
+                isNew: true,
+              })
             }
           >
             Something else
@@ -166,7 +246,12 @@ export function Tasks({ state, change }: PageProps) {
 
       <Popup onClose={() => setEditing(null)} open={editing !== null}>
         {editing && (
-          <TaskForm change={change} done={() => setEditing(null)} state={state} {...editing} />
+          <TaskForm
+            change={change}
+            done={() => setEditing(null)}
+            state={state}
+            {...editing}
+          />
         )}
       </Popup>
     </>
@@ -188,11 +273,15 @@ function TaskForm({
   const save = async () => {
     const saved = await run(() => {
       const id = isNew ? slug(name) : task.name;
-      if (!id) throw new Error("Give it a name with English letters or numbers.");
+      if (!id)
+        throw new Error("Give it a name with English letters or numbers.");
       if (isNew && state.tasks.some((other) => other.name === id)) {
         throw new Error(`You already have tasks called ${id}.`);
       }
-      return change(`tasks/${id}`, "PUT", { group, examples: examples.split("\n") });
+      return change(`tasks/${id}`, "PUT", {
+        group,
+        examples: examples.split("\n"),
+      });
     });
     if (saved) done();
   };
@@ -204,7 +293,8 @@ function TaskForm({
           {isNew ? "Add tasks" : `Edit ${title(task.name)}`}
         </DialogTitle>
         <DialogDescription>
-          Messages you would really send make the best examples. Four to ten is a good number.
+          Messages you would really send make the best examples. Four to ten is
+          a good number.
         </DialogDescription>
       </DialogHeader>
       <form
@@ -216,7 +306,12 @@ function TaskForm({
       >
         {isNew && (
           <Field id="task" label="Name">
-            <Input id="task" onChange={(e) => setName(e.target.value)} required value={name} />
+            <Input
+              id="task"
+              onChange={(e) => setName(e.target.value)}
+              required
+              value={name}
+            />
           </Field>
         )}
         <Field

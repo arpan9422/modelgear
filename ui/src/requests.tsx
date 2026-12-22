@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { call, type RequestRow, type State, type Total } from "./api";
+import { Button } from "@/components/ui/button";
+import { call, type PageProps, type RequestRow, type Total } from "./api";
 import { labelOf } from "./overview";
-import { Fault, GroupName, Heading } from "./parts";
+import { Fault, GroupName, Heading, useAction } from "./parts";
 
 /** Everything the router handled, from the Playground, Claude Code or any other agent. */
-export function Requests({ state }: { state: State }) {
+export function Requests({ state, change }: PageProps) {
   const [rows, setRows] = useState<RequestRow[] | null>(null);
+  const [fixed, setFixed] = useState<Record<number, string>>({});
+  const fixing = useAction();
   const [totals, setTotals] = useState<Total[]>([]);
   const [trouble, setTrouble] = useState<string | null>(null);
 
@@ -147,9 +150,35 @@ export function Requests({ state }: { state: State }) {
                     </span>
                   )}
                 </p>
+                {fixed[row.id] ? (
+                  <p className="mt-1 text-sm">
+                    Noted. Tasks like this one will go to{" "}
+                    <GroupName name={fixed[row.id]} />.
+                  </p>
+                ) : (
+                  row.correctTo && (
+                    <Button
+                      className="mt-1 -ml-2"
+                      disabled={fixing.working}
+                      onClick={async () => {
+                        const tier = row.correctTo as string;
+                        const done = await fixing.run(() =>
+                          change(`corrections/${row.id}`, "PUT", { tier }),
+                        );
+                        if (done)
+                          setFixed((was) => ({ ...was, [row.id]: tier }));
+                      }}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Should have gone {row.correctTo}
+                    </Button>
+                  )
+                )}
               </li>
             ))}
           </ol>
+          <Fault>{fixing.fault}</Fault>
         </section>
       )}
     </>

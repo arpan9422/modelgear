@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import locale
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -49,6 +50,9 @@ class Helper:
     program: str
     install: str
     rules: str
+    sign_in: str = ""  # how to sign in, when it says it is not
+    # Runs commands inside its own sandbox whatever it is told, read-only unless it may edit.
+    always_sandboxed: bool = False
 
     def find(self) -> str | None:
         return shutil.which(self.program)
@@ -61,12 +65,189 @@ ANTIGRAVITY = Helper(
     program="agy",
     install="https://antigravity.google/docs/cli/",
     rules="https://antigravity.google/terms",
+    sign_in="run `agy` once and sign in",
 )
-HELPERS = {helper.name: helper for helper in (ANTIGRAVITY,)}
+CODEX = Helper(
+    name="codex",
+    label="Codex",
+    company="OpenAI",
+    program="codex",
+    install="https://developers.openai.com/codex/cli",
+    rules="https://openai.com/policies/terms-of-use/",
+    sign_in="run `codex login`",
+    always_sandboxed=True,
+)
+COPILOT = Helper(
+    name="copilot",
+    label="Copilot",
+    company="GitHub",
+    program="copilot",
+    install="https://docs.github.com/en/copilot/how-tos/copilot-cli",
+    rules="https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features",
+    sign_in="run `copilot` once and type /login",
+)
+HELPERS = {helper.name: helper for helper in (ANTIGRAVITY, CODEX, COPILOT)}
+AGY = ANTIGRAVITY
+# Windows limits a command line to about 32,000 characters; Copilot takes its task on it.
+LONGEST_ARGUMENT = 24_000
+NPM_SHIM = re.compile(r'"%(?:dp0|~dp0)%\\?([^"%]+\.(?:js|cjs|mjs|exe))"', re.IGNORECASE)
+
+
+class Unsafe(Exception):
+    """The program cannot be started without going through a shell."""
+
+
+def launch(program: str) -> list[str]:
+    """The command that starts a program directly. npm installs Windows programs as .cmd files,
+    which run through cmd.exe, where a task's text could be read as commands. So the script the
+    .cmd file names is started with node instead."""
+    if not program.lower().endswith((".cmd", ".bat")):
+        return [program]
+    shim = Path(program)
+    try:
+        named = NPM_SHIM.findall(shim.read_text("utf-8", "replace"))
+    except OSError:
+        named = []
+    scripts = [name for name in named if not name.lower().endswith("node.exe")]
+    if not scripts:
+        raise Unsafe(f"{shim.name} is a Windows batch file that modelgear cannot read")
+    target = shim.parent / scripts[0].replace("\\", "/")
+    if target.suffix.lower() == ".exe":
+        return [str(target)]
+    node = shim.parent / "node.exe"
+    node_path = str(node) if node.exists() else shutil.which("node")
+    if not node_path or not target.exists():
+        raise Unsafe(f"the program that {shim.name} starts was not found")
+    return [node_path, str(target)]
 
 
 def found() -> list[Helper]:
     return [helper for helper in HELPERS.values() if helper.find()]
+
+
+def allowed(helper: Helper, edits: bool, commands: bool) -> str:
+    """What it may do with these settings, in words for both the user and Claude."""
+    label = helper.label
+    commands = edits and commands
+    if helper.always_sandboxed:
+        if not edits:
+            return (
+                f"It can only read the project: {label}'s sandbox is read-only, though it may run "
+                "commands that only read."
+            )
+        return (
+            f"It may edit files inside the project and run commands such as builds and tests, "
+            f"always inside {label}'s sandbox: the project folder, with no internet."
+        )
+    if not edits:
+        return "It can only read the project: changing files and running commands are refused."
+    if not commands:
+        return (
+            "It may edit files inside the project, but not run commands. A task that needs a "
+            "build or test stops without an answer."
+        )
+    if helper is ANTIGRAVITY:
+        return (
+            "It may edit files inside the project and run commands such as builds and tests. "
+            f"Commands run in {label}'s sandbox, with no internet, and its own checks refuse "
+            "risky ones."
+        )
+    return (
+        "It may edit files inside the project and run commands such as builds and tests. "
+        f"{label} has no sandbox: commands run on this computer as you."
+    )
+
+
+def copilot_rules(edits: bool, commands: bool) -> list[str]:
+    """Copilot's permission options. In a run like this, anything not allowed is refused, and deny
+    rules win over any allow rule. It never reaches the internet or GitHub through its tools."""
+    allow = ["read", *(["write"] if edits else []), *(["shell"] if edits and commands else [])]
+    deny = [
+        "url",
+        "github",
+        *([] if edits else ["write"]),
+        *([] if edits and commands else ["shell"]),
+    ]
+    return [f"--allow-tool={', '.join(allow)}", f"--deny-tool={', '.join(deny)}"]
+
+
+CODEX_CHANGE = {"add": "create_file", "delete": "delete_file", "update": "edit_file"}
+
+
+def codex_steps(event: dict) -> tuple[list[dict], str | None]:
+    """One of Codex's events as the steps the activity record reads, and what it is doing now."""
+    kind = event.get("type")
+    item = event.get("item") if isinstance(event.get("item"), dict) else {}
+    if kind not in ("item.started", "item.updated", "item.completed"):
+        return [], None
+    done = kind == "item.completed"
+    state = "DONE" if done else "ACTIVE"
+    what = item.get("type")
+    key = str(item.get("id") or "")
+    if what == "agent_message":
+        text = str(item.get("text") or "")
+        step = {"step_type": "agent_response", "text_delta": text, "state": "DONE"}
+        return ([step] if done and text else []), "writing"
+    if what == "reasoning":
+        return [], "thinking"
+    if what == "command_execution":
+        info: dict = {"parameters": {"CommandLine": str(item.get("command") or "")}}
+        if done:
+            info["output"] = str(item.get("aggregated_output") or "")
+            code = item.get("exit_code")
+            if (isinstance(code, int) and code != 0) or item.get("status") in (
+                "failed",
+                "declined",
+            ):
+                info["error"] = (
+                    f"exit code {code}" if isinstance(code, int) else str(item["status"])
+                )
+        return [
+            {
+                "step_type": "tool",
+                "tool_name": "run_command",
+                "state": state,
+                "step_index": key,
+                "tool_info": info,
+            }
+        ], None
+    if what == "file_change":
+        changes = item.get("changes") if isinstance(item.get("changes"), list) else []
+        steps = [
+            {
+                "step_type": "tool",
+                "tool_name": CODEX_CHANGE.get(change.get("kind"), "edit_file"),
+                "state": state,
+                "step_index": f"{key}:{i}",
+                "tool_info": {"parameters": {"Path": str(change.get("path") or "")}},
+            }
+            for i, change in enumerate(changes)
+            if isinstance(change, dict)
+        ]
+        return steps, None
+    if what == "mcp_tool_call":
+        name = f"{item.get('server') or 'mcp'}.{item.get('tool') or 'tool'}"
+        return [
+            {
+                "step_type": "tool",
+                "tool_name": name,
+                "state": state,
+                "step_index": key,
+                "tool_info": {"parameters": {}},
+            }
+        ], None
+    if what == "web_search":
+        query = str(item.get("query") or "")
+        return [
+            {
+                "step_type": "tool",
+                "tool_name": "web_search",
+                "state": state,
+                "step_index": key,
+                "tool_info": {"parameters": {"query": query}},
+            }
+        ], None
+    return [], None
 
 
 def agy_rules(edits: bool, commands: bool = False) -> list[str]:
@@ -156,8 +337,23 @@ class Job:
             kill_tree(process)
 
     def command(self) -> list[str]:
+        start = launch(self.program)
+        if self.helper is CODEX:
+            sandbox = "workspace-write" if self.edits else "read-only"
+            # "-": the task is read from standard input.
+            return [*start, "exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox, "-"]
+        if self.helper is COPILOT:
+            return [
+                *start,
+                "-p",
+                self.task,
+                "-s",
+                "--no-ask-user",
+                "--no-auto-update",
+                *copilot_rules(self.edits, self.commands),
+            ]
         return [
-            self.program,
+            *start,
             "--input-format",
             "stream-json",
             "--output-format",
@@ -165,18 +361,34 @@ class Job:
             *agy_rules(self.edits, self.commands),
         ]
 
+    def given(self) -> bytes:
+        """What goes in on standard input: the task, as data, so no part of it is an option."""
+        if self.helper is CODEX:
+            return self.task.encode()
+        if self.helper is COPILOT:
+            return b""  # it takes the task as the value of -p
+        return (json.dumps({"event": "user", "message": {"content": self.task}}) + "\n").encode()
+
     def run(self) -> Outcome:
         started = time.monotonic()
         label = self.helper.label
         # Recorded before the helper starts, so every change it makes can be shown.
         activity = Activity(self.folder)
+        if self.helper is COPILOT and len(self.task) > LONGEST_ARGUMENT:
+            activity.discard()
+            return Outcome("failed", f"The task is too long for {label}. Shorten it.")
+        try:
+            command = self.command()
+        except Unsafe as error:
+            activity.discard()
+            return Outcome("failed", f"{label} was not started: {error}.")
         with self._lock:
             if self._ended:
                 activity.discard()
                 return Outcome(self._ended, f"{label} was not started.")
             try:
-                process = subprocess.Popen(  # noqa: S603 - the user's own agy, no shell
-                    self.command(),
+                process = subprocess.Popen(  # noqa: S603 - the user's own program, no shell
+                    command,
                     cwd=self.folder,
                     env=clean_env(),
                     stdin=subprocess.PIPE,
@@ -195,11 +407,9 @@ class Job:
         reader = threading.Thread(target=read_lines, args=(process.stderr, errors), daemon=True)
         reader.start()
 
-        # The task goes in as data on standard input, so no part of it is read as an option.
-        line = json.dumps({"event": "user", "message": {"content": self.task}}) + "\n"
         try:
             assert process.stdin is not None  # noqa: S101 - set by Popen above
-            process.stdin.write(line.encode())
+            process.stdin.write(self.given())
             process.stdin.close()
         except OSError:
             pass
@@ -207,11 +417,19 @@ class Job:
         result, said = None, []
         assert process.stdout is not None  # noqa: S101 - set by Popen above
         for raw in process.stdout:
+            if self.helper is COPILOT:
+                if not said:
+                    self.progress(f"{label} is writing")
+                said.append(decode(raw))
+                continue
             try:
                 event = json.loads(raw)
             except ValueError:
                 continue
             if not isinstance(event, dict):
+                continue
+            if self.helper is CODEX:
+                result = self.codex_event(event, result, activity)
                 continue
             if event.get("event") == "result" and isinstance(event.get("result"), dict):
                 result = event["result"]
@@ -230,7 +448,10 @@ class Job:
         with self._lock:
             ended = self._ended
             self._ended = self._ended or "ended"
-        outcome = self.judge(ended, result, said, list(errors), process.returncode)
+        if self.helper is AGY:
+            outcome = self.judge(ended, result, said, list(errors), process.returncode)
+        else:
+            outcome = self.judge_plain(ended, result, said, list(errors), process.returncode)
         outcome.seconds = round(time.monotonic() - started, 1)
         usage = (result or {}).get("usage")
         thinking = usage.get("thinking_tokens") if isinstance(usage, dict) else None
@@ -239,6 +460,65 @@ class Job:
             label, replied, thinking if isinstance(thinking, int) else None
         )
         return outcome
+
+    def codex_event(self, event: dict, result: dict | None, activity: Activity) -> dict:
+        """Follow one of Codex's events. Returns what is known of its result so far."""
+        result = result or {"said": [], "usage": {}, "problem": None}
+        steps, doing = codex_steps(event)
+        for step in steps:
+            if step.get("step_type") == "agent_response":
+                result["said"].append(step["text_delta"])
+            if now := activity.feed(step):
+                self.progress(f"{self.helper.label} is {now}")
+        if doing and not steps:
+            self.progress(f"{self.helper.label} is {doing}")
+        kind = event.get("type")
+        if kind == "turn.completed" and isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+            numbers = [usage.get(k) for k in ("input_tokens", "output_tokens")]
+            result["usage"] = {
+                "total_tokens": sum(n for n in numbers if isinstance(n, int)) or None,
+                "thinking_tokens": usage.get("reasoning_output_tokens"),
+            }
+        elif kind in ("turn.failed", "error"):
+            problem = event.get("error") if isinstance(event.get("error"), dict) else event
+            result["problem"] = str(problem.get("message") or "it reported an error")[:600]
+        return result
+
+    def judge_plain(
+        self, ended: str | None, result: dict | None, said: list[str], errors: list[str], code: int
+    ) -> Outcome:
+        """Codex and Copilot: an answer, or why there is none."""
+        label = self.helper.label
+        notices = [line[:300] for line in errors if any(w in line.lower() for w in NOTICE_WORDS)]
+        if ended == "timeout":
+            minutes = f"{self.minutes:g} minute{'s' if self.minutes != 1 else ''}"
+            return Outcome(
+                "timeout", f"{label} did not finish within {minutes}, so it was stopped."
+            )
+        if ended == "cancelled":
+            return Outcome("cancelled", f"{label} was stopped because the task was cancelled.")
+        result = result or {}
+        usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        tokens = usage.get("total_tokens") if isinstance(usage.get("total_tokens"), int) else None
+        messages = result.get("said") or []
+        text = (messages[-1] if messages else "".join(said)).replace("\r\n", "\n").strip()
+        last = " ".join(line.strip() for line in errors[-6:] if line.strip())
+        if result.get("problem") or (code != 0 and not text):
+            why = result.get("problem") or last
+            if any(w in why.lower() for w in ("auth", "sign in", "login", "logged in", "token")):
+                return Outcome(
+                    "failed",
+                    f"{label} is not signed in. Open a terminal, {self.helper.sign_in}, then ask "
+                    "again.",
+                )
+            said_why = f": {why[:600]}" if why else f" (exit code {code})"
+            return Outcome(
+                "failed", f"{label} stopped{said_why}", tokens=tokens, notices=notices[:5]
+            )
+        if not text:
+            return Outcome("failed", f"{label} finished without writing an answer.", tokens=tokens)
+        return Outcome("done", text, tokens=tokens, notices=notices[:5])
 
     def judge(
         self, ended: str | None, result: dict | None, said: list[str], errors: list[str], code: int

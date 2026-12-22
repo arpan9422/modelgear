@@ -110,8 +110,9 @@ def clean_headers(headers: list[tuple[bytes, bytes]], drop: set[str]) -> list[tu
 
 
 # The request itself is wrong, so another heavy model would most likely say the same. Agents also
-# read these errors, for example to shorten a chat that has grown too long.
-OUR_FAULT = {400, 413, 422}
+# read these errors, for example to shorten a chat that has grown too long. A 413 moves on: a
+# request too large for one model's allowance or context may fit another.
+OUR_FAULT = {400, 422}
 
 
 class Relay(Response):
@@ -164,6 +165,7 @@ class Relay(Response):
             if attempt.prepare:
                 attempt = await attempt.prepare()
             assert attempt.request is not None  # noqa: S101 - written by prepare above
+            self.health.quotas.sent(attempt.target)
             try:
                 upstream = await self.client.send(attempt.request, stream=True)
             except httpx.HTTPError as error:
@@ -179,6 +181,7 @@ class Relay(Response):
                 upstream = None
                 continue
             status = upstream.status_code
+            self.health.quotas.heard(attempt.target, upstream.headers)
             if status < 400:
                 break
             self.health.failed(attempt.target, status, upstream.headers.get("retry-after"))
@@ -188,6 +191,11 @@ class Relay(Response):
             if not rest or (attempt.group == "heavy" and status in OUR_FAULT):
                 break
             failures.append(Failure(attempt, status))
+            if status == 429:
+                try:  # some say which allowance ran out
+                    self.health.quotas.refused(attempt.target, await upstream.aread())
+                except httpx.HTTPError:
+                    pass
             await upstream.aclose()
         return attempt, upstream, failures
 

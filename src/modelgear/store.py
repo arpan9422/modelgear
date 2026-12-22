@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS requests (
     status INTEGER, refused INTEGER, complete INTEGER, seconds REAL,
     input INTEGER, cache_write INTEGER, cache_read INTEGER, output INTEGER, provider TEXT
 );
+CREATE TABLE IF NOT EXISTS corrections (
+    id TEXT PRIMARY KEY, at REAL NOT NULL, tier TEXT NOT NULL, was TEXT NOT NULL,
+    category TEXT, embedding TEXT NOT NULL, vector BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS helper_runs (
     id INTEGER PRIMARY KEY, at REAL NOT NULL, helper TEXT NOT NULL, edits INTEGER NOT NULL,
     status TEXT NOT NULL, seconds REAL, tokens INTEGER
@@ -53,6 +57,7 @@ class Store:
 
     def __init__(self, path: Path) -> None:
         self.conversations: dict[str, dict] = {}
+        self.corrections: list[sqlite3.Row] = []  # fingerprints of tasks the user corrected
         self.next_id = 1
         self._queue: queue.SimpleQueue = queue.SimpleQueue()
         self._thread: threading.Thread | None = None
@@ -65,6 +70,7 @@ class Store:
             db.commit()
             for row in db.execute("SELECT id, state FROM conversations"):
                 self.conversations[row["id"]] = json.loads(row["state"])
+            self.corrections = db.execute("SELECT * FROM corrections ORDER BY at").fetchall()
             self.next_id = db.execute("SELECT coalesce(max(id), 0) + 1 FROM requests").fetchone()[0]
         except (sqlite3.Error, OSError, ValueError) as error:
             log.warning("history is off, %s cannot be used: %s", path, error)
@@ -86,6 +92,15 @@ class Store:
         names = ", ".join(row)
         marks = ", ".join("?" * len(row))
         self._put(f"INSERT INTO requests ({names}) VALUES ({marks})", tuple(row.values()))  # noqa: S608 - fixed column names
+
+    def save_correction(self, row: dict) -> None:
+        names = ", ".join(row)
+        marks = ", ".join("?" * len(row))
+        sql = f"INSERT OR REPLACE INTO corrections ({names}) VALUES ({marks})"  # noqa: S608 - fixed column names
+        self._put(sql, tuple(row.values()))
+
+    def delete_correction(self, id: str) -> None:
+        self._put("DELETE FROM corrections WHERE id = ?", (id,))
 
     def close(self) -> None:
         if self._thread:

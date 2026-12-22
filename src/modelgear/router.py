@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import time
@@ -22,6 +23,7 @@ from modelgear.classifier import FOLLOW_UP, Guess, by_words
 from modelgear.config import AS_ASKED, Config, Target
 from modelgear.health import Health
 from modelgear.images import Sight
+from modelgear.learn import Corrections
 from modelgear.message import Body
 from modelgear.models import MODELS, Model, lookup
 from modelgear.relay import Record
@@ -32,6 +34,8 @@ from modelgear.tasks import Match
 CALLS_PER_TASK = 8
 OUTPUT_PER_CALL = 500
 CHANCE_OF_RETURN = 0.5
+log = logging.getLogger("modelgear")
+
 # A conversation stays on the model that last answered it for this long after its last turn, so
 # the provider can reuse its prompt cache. Moving costs the whole conversation at full price.
 STAY = 3600
@@ -84,6 +88,7 @@ class Decision:
     # system prompt and tools, n for message n. None if it only grew.
     changed: int | None = None
     cache: str = ""  # why the provider's cache was not used, when it should have been
+    vector: object = field(default=None, repr=False, compare=False)  # the new task's meaning
     # Every model that may answer, best first, each with the group it is there for.
     plan: list[tuple[str, Target]] = field(default_factory=list)
 
@@ -110,6 +115,7 @@ class Router:
         self.prefixes: OrderedDict[str, list[str]] = OrderedDict()
         self.prompts: dict[str, dict] = {}  # conversation -> its last prompt's size, model, time
         self.caching: set[str] = set()  # models seen reusing a cache
+        self.corrections = Corrections(store, classify, clock)
         self.configure(config)
         self.conversations = {
             key: Conversation(**state)
@@ -218,6 +224,10 @@ class Router:
             command = mode
         if command:
             main.override = None if command == "auto" else command
+            if command in ("heavy", "light") and (
+                fixed := self.corrections.after_command(key, command)
+            ):
+                log.info("noted: tasks like the last one go %s from now on", fixed.tier)
 
         previous = talk.tier if talk.tier in self.groups else "heavy"
         if decision.kind == "compaction":
@@ -252,6 +262,11 @@ class Router:
         if guess.category != "hard to undo" and (found := self.match(text)):
             decision.category, decision.confidence = found.task, None
             return found.group, f"new task: matches your '{found.task}' tasks"
+        decision.vector = self.corrections.vector(text)
+        fix = self.corrections.near(decision.vector)
+        if fix and (fix.tier == "heavy" or guess.category != "hard to undo"):
+            day = time.strftime("%d %b", time.localtime(fix.at)).lstrip("0")
+            return fix.tier, f"new task: like one you moved to {fix.tier} on {day}"
         if not guess.light:
             hard = "" if guess.confidence is None else ", looks hard"
             return "heavy", f"new task: {guess.category}{hard}"
@@ -306,12 +321,13 @@ class Router:
     def _plan(self, decision: Decision, body: Body) -> None:
         """List the models to try: the chosen group first, then heavy behind it."""
         talk = self.conversations.get(self.key(decision)) if decision.kind else None
+        tokens = body.tokens
         seen = set()
         for group in dict.fromkeys((decision.tier, "heavy")):
             targets = self.targets[group] if group == "heavy" else self.usable(group, body)
             if self.groups[group].use == "turns" and len(targets) > 1:
                 targets = self._turn(group, targets, talk)
-            if talk and (stay := self._stay(talk, group, targets)) and targets[0] != stay:
+            if talk and (stay := self._stay(talk, group, targets, tokens)) and targets[0] != stay:
                 targets = [stay, *(t for t in targets if t != stay)]
                 if group == decision.tier:
                     decision.reason += f"; kept on {stay.model} to reuse its cache"
@@ -320,7 +336,12 @@ class Router:
                 if group == decision.tier and ranked[:1] != targets[:1]:
                     decision.reason += "; it has an image, so a model that can see goes first"
                 targets = ranked
-            for target in self.health.order(targets):
+            ordered = self.health.order(targets, tokens)
+            if group == decision.tier and ordered[:1] != targets[:1]:
+                rest = self.health.rest(targets[0], tokens)
+                if rest and rest.why:
+                    decision.reason += f"; passed over {targets[0].model}: {rest.why}"
+            for target in ordered:
                 if target.model == AS_ASKED:
                     names = self.config.providers[target.provider].models
                     target = Target(target.provider, names.get(body.model, body.model))
@@ -330,14 +351,16 @@ class Router:
         first = decision.plan[0][1]
         decision.provider, decision.sent = first.provider, first.model
 
-    def _stay(self, talk: Conversation, group: str, targets: list[Target]) -> Target | None:
+    def _stay(
+        self, talk: Conversation, group: str, targets: list[Target], tokens: int = 0
+    ) -> Target | None:
         """The model that last answered this conversation in this group, if it is still worth
         going back to: recent enough, and not resting after a failure."""
         last = talk.last.get(group)
         if not last or self.clock() - last["at"] > STAY:
             return None
         for target in targets:
-            if str(target) == last["model"] and not self.health.rest(target):
+            if str(target) == last["model"] and not self.health.rest(target, tokens):
                 return target
         return None
 
@@ -400,6 +423,14 @@ class Router:
     def finished(self, decision: Decision, record: Record) -> None:
         """Learn from the reply: how big the conversation is and which caches are warm."""
         usage = record.usage
+        if decision.vector is not None:
+            self.corrections.noted(
+                decision.id,
+                self.key(decision),
+                decision.vector,
+                decision.tier,
+                decision.category or "",
+            )
         talk = self.conversations.get(self.key(decision))
         if not talk or not decision.kind:
             return

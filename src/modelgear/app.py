@@ -82,6 +82,7 @@ class Untranslatable(Exception):
 def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_words) -> FastAPI:
     store = Store(home() / "modelgear.db")
     health = Health()
+    health.quotas.hosts = {name: p.host for name, p in config.providers.items()}
     match = TaskMatcher(classify)
     match.configure(config.tasks)
     sight, describer, live = Sight(), Describer(), Live()
@@ -99,14 +100,32 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                     log.info("could not read OpenRouter's model list; judging models by name")
                 return
 
+    async def learn_allowance(client: httpx.AsyncClient) -> None:
+        """OpenRouter's key page says how many free requests are left today. Read every 10 min."""
+        while True:
+            for name, provider in router.config.providers.items():
+                if provider.host == "openrouter.ai" and ready(name):
+                    try:
+                        reply = await client.get(
+                            f"{provider.base_url.rstrip('/')}/v1/key",
+                            headers=dict(key_headers(name, provider)),
+                            timeout=30,
+                        )
+                        health.quotas.account(name, reply.json()["data"])
+                    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                        log.info("could not read OpenRouter's free allowance")
+            await asyncio.sleep(600)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         limits = httpx.Limits(max_connections=None, max_keepalive_connections=20)
         async with httpx.AsyncClient(timeout=TIMEOUT, limits=limits, verify=tls()) as client:
             app.state.client = client
             learning = asyncio.create_task(learn_sight(client))
+            allowance = asyncio.create_task(learn_allowance(client))
             yield
             learning.cancel()
+            allowance.cancel()
         store.close()
 
     app = FastAPI(
@@ -122,6 +141,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         """Use changed settings from the next request on. Replies under way are not touched."""
         router.configure(new)
         match.configure(new.tasks)
+        health.quotas.hosts = {name: p.host for name, p in new.providers.items()}
 
     build = fingerprint()  # of the code now in use, which may be replaced on disk later
 

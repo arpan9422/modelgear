@@ -69,6 +69,13 @@ class Body:
         return self.data["model"]
 
     @cached_property
+    def tokens(self) -> int:
+        """About how many tokens it holds."""
+        from modelgear.quota import body_tokens
+
+        return body_tokens(self.text)
+
+    @cached_property
     def has_images(self) -> bool:
         from modelgear.images import has_images
 

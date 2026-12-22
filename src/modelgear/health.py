@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from modelgear.config import Target
+from modelgear.quota import Quotas
 
 UNREACHABLE = 0
 # Seconds to leave a model alone after each kind of failure.
@@ -20,12 +21,14 @@ WHOLE_PROVIDER = {UNREACHABLE, 401, 402}
 class Rest:
     until: float
     status: int
+    why: str = ""  # set when an allowance is used up, rather than after a failure
 
 
 class Health:
     def __init__(self, clock=time.time) -> None:
         self.clock = clock
         self.resting: dict[str, Rest] = {}
+        self.quotas = Quotas(clock)
 
     def failed(self, target: Target, status: int, retry_after: str | None = None) -> None:
         seconds = REST.get(status, 30 if status >= 500 else 0)
@@ -48,13 +51,16 @@ class Health:
         for key in [k for k in self.resting if k == provider or k.startswith(f"{provider}/")]:
             del self.resting[key]
 
-    def rest(self, target: Target) -> Rest | None:
+    def rest(self, target: Target, tokens: int = 0) -> Rest | None:
+        """Why to pass this model over for now: it just failed, or its allowance is used up."""
         for key in (target.provider, str(target)):
             rest = self.resting.get(key)
             if rest and rest.until > self.clock():
                 return rest
+        if short := self.quotas.short(target, tokens):
+            return Rest(short.until, 429, short.why)
         return None
 
-    def order(self, targets: Iterable[Target]) -> list[Target]:
+    def order(self, targets: Iterable[Target], tokens: int = 0) -> list[Target]:
         """Working models first. Resting ones stay in the list, in case nothing else answers."""
-        return sorted(targets, key=lambda target: self.rest(target) is not None)
+        return sorted(targets, key=lambda target: self.rest(target, tokens) is not None)

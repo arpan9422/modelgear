@@ -6,6 +6,7 @@ cautious word rules stand in for it while it loads. Anything not clearly small c
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
@@ -115,9 +116,9 @@ class Classifier:
             self.near = data["near"]
             self.tier = embedder.np.array(data["tier"])
             self.category = embedder.np.array(data["category"])
-            embed = embedder.Embedder()
+            embed = functools.lru_cache(maxsize=64)(embedder.Embedder())
             embed("warm up")
-            self.embed = embed
+            self.embed = embed  # one task is read for several purposes, so each is read once
             self.status = "trained"
             log.info("task classifier ready")
         except Exception as error:

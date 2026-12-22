@@ -409,7 +409,10 @@ class Activity:
         if entry.seconds is not None and entry.seconds >= 1:
             line += f" ({entry.seconds:.0f} s)"
         if entry.error:
-            return f"{line}\n   Refused or failed: {one_line(entry.error, 500)}"
+            line += f"\n   Refused or failed: {one_line(entry.error, 500)}"
+            if kind(entry.tool) == "command" and entry.output:
+                line += "\n" + fenced("text", tail(entry.output))  # why it failed
+            return line
         if kind(entry.tool) == "command" and entry.output:
             return f"{line}\n" + fenced("text", tail(entry.output))
         if entry.output and kind(entry.tool) != "edit":

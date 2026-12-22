@@ -107,5 +107,5 @@ Pooling or sharing accounts, rotating several logins to get around limits, readi
 
 1. **Antigravity helper.** It is what was asked for, the tool is already installed here, and it needs no sign-in code.
 2. **ChatGPT sign-in.** The largest gain, and the largest piece of work.
-3. **Copilot and Codex helpers.** Small once stage 1 exists.
+3. **Copilot and Codex helpers.** Built; tested only against stand-in programs until someone runs them with the real ones.
 4. **OpenRouter button, Kimi and MiniMax.**

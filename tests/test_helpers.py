@@ -268,11 +268,12 @@ def test_unknown_requests_get_an_error(tmp_path, fake):
     assert third["error"]["code"] == -32700
 
 
-def test_no_tools_when_no_helper_is_installed(tmp_path, monkeypatch):
+def test_only_project_notes_when_no_helper_is_installed(tmp_path, monkeypatch):
     monkeypatch.setattr(helpers.Helper, "find", lambda self: None)
     srv, out = server(tmp_path)
     srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-    assert out.messages()[0]["result"]["tools"] == []
+    names = [t["name"] for t in out.messages()[0]["result"]["tools"]]
+    assert names == ["recall", "remember", "forget"]
 
 
 class FakeClaude:
@@ -496,3 +497,125 @@ def test_the_sandboxs_powershell_profile_error_is_left_out():
     )
     assert tail(output) == "Command exited with code 0.\n\nCommand output:\nok"
     assert "Access is denied" in tail("Access is denied\nsomething else")
+
+
+# --- Codex and Copilot ---
+
+FAKE_HELPER = Path(__file__).with_name("fake_helper.py")
+
+
+@pytest.fixture
+def other(tmp_path, monkeypatch):
+    """Runs tests/fake_helper.py where codex or copilot would run."""
+    log = tmp_path / "helper.json"
+    monkeypatch.setenv("FAKE_HELPER_LOG", str(log))
+    real = Job.command
+    monkeypatch.setattr(
+        Job, "command", lambda self: [sys.executable, str(FAKE_HELPER), *real(self)[1:]]
+    )
+    (tmp_path / "project").mkdir()
+    return lambda: json.loads(log.read_text("utf-8"))
+
+
+def run_other(tmp_path, helper, task=TRICKY, *, edits=False, commands=False, progress=None):
+    return Job(
+        helper,
+        helper.program,
+        task,
+        tmp_path / "project",
+        edits=edits,
+        commands=commands,
+        minutes=1,
+        progress=progress,
+    ).run()
+
+
+def test_codex_gets_the_task_on_standard_input_in_a_read_only_sandbox(tmp_path, other):
+    outcome = run_other(tmp_path, helpers.CODEX)
+    assert outcome.status == "done" and outcome.text == f"Codex did: {TRICKY}"
+    assert outcome.tokens == 1050
+    argv = other()["argv"]
+    assert argv == ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-"]
+    assert other()["stdin"] == TRICKY
+
+
+def test_codex_may_write_only_inside_its_sandbox(tmp_path, other):
+    run_other(tmp_path, helpers.CODEX, "x", edits=True)
+    assert other()["argv"][4] == "workspace-write"
+
+
+def test_codex_work_is_recorded(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "work")
+    seen = []
+    outcome = run_other(tmp_path, helpers.CODEX, "fix it", edits=True, progress=seen.append)
+    assert "Codex is running `pytest -q`" in seen
+    assert "pytest -q" in outcome.record and "1 failed" in outcome.record
+    assert "app.py" in outcome.record
+    assert "20 thinking" in outcome.record or "thinking" in outcome.record
+
+
+def test_codex_failures_and_sign_in_are_explained(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "fail")
+    failed = run_other(tmp_path, helpers.CODEX, "x")
+    assert failed.status == "failed" and "the model is overloaded" in failed.text
+    monkeypatch.setenv("FAKE_HELPER_MODE", "noauth")
+    out = run_other(tmp_path, helpers.CODEX, "x")
+    assert out.status == "failed" and "codex login" in out.text
+
+
+def test_copilot_is_refused_what_it_may_not_do(tmp_path, other):
+    outcome = run_other(tmp_path, helpers.COPILOT)
+    assert outcome.status == "done" and outcome.text == f"Copilot did: {TRICKY}"
+    argv = other()["argv"]
+    assert argv[:2] == ["-p", TRICKY]
+    assert "--allow-tool=read" in argv
+    assert "--deny-tool=url, github, write, shell" in argv
+    assert not any("allow-all" in arg for arg in argv)
+
+
+def test_copilot_rules_follow_the_settings():
+    assert helpers.copilot_rules(True, False) == [
+        "--allow-tool=read, write",
+        "--deny-tool=url, github, shell",
+    ]
+    assert helpers.copilot_rules(True, True) == [
+        "--allow-tool=read, write, shell",
+        "--deny-tool=url, github",
+    ]
+
+
+def test_copilot_changes_are_found_by_comparing(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "work")
+    outcome = run_other(tmp_path, helpers.COPILOT, "write notes", edits=True)
+    assert outcome.status == "done" and "notes.txt" in outcome.record
+
+
+def test_a_task_too_long_for_a_command_line_is_refused(tmp_path, other):
+    outcome = run_other(tmp_path, helpers.COPILOT, "x" * 30_000)
+    assert outcome.status == "failed" and "too long" in outcome.text
+
+
+def test_npm_launchers_are_started_without_a_shell(tmp_path):
+    folder = tmp_path / "npm"
+    script = folder / "node_modules" / "@github" / "copilot" / "index.js"
+    script.parent.mkdir(parents=True)
+    script.write_text("")
+    (folder / "node.exe").write_text("")
+    shim = folder / "copilot.cmd"
+    shim.write_text(
+        '@ECHO off\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n)\r\n'
+        '"%_prog%"  "%dp0%\\node_modules\\@github\\copilot\\index.js" %*\r\n'
+    )
+    assert helpers.launch(str(shim)) == [str(folder / "node.exe"), str(script)]
+    odd = folder / "odd.bat"
+    odd.write_text("@echo off\r\nsomething %*\r\n")
+    with pytest.raises(helpers.Unsafe):
+        helpers.launch(str(odd))
+    assert helpers.launch("C:/tools/codex.exe") == ["C:/tools/codex.exe"]
+
+
+def test_each_helper_says_what_it_may_do():
+    assert "read-only" in helpers.allowed(helpers.CODEX, False, False)
+    assert "sandbox" in helpers.allowed(helpers.CODEX, True, False)
+    assert "no sandbox" in helpers.allowed(helpers.COPILOT, True, True)
+    assert "not run commands" in helpers.allowed(helpers.COPILOT, True, False)

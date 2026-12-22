@@ -241,13 +241,20 @@ export function Condition({ model }: { model: GroupModel }) {
     return (
       <span className="block text-destructive text-sm">Needs an API key</span>
     );
-  if (!model.resting) return null;
-  const { status, seconds } = model.resting;
+  if (!model.resting)
+    return model.allowance ? (
+      <span className="block text-muted-foreground text-sm">
+        {model.allowance}
+      </span>
+    ) : null;
+  const { status, seconds, why } = model.resting;
   return (
     <span className="block text-destructive text-sm">
-      {WHY[status]
-        ? `This model ${WHY[status]}`
-        : `Answered with error ${status}`}
+      {why
+        ? `Passed over: ${why}`
+        : WHY[status]
+          ? `This model ${WHY[status]}`
+          : `Answered with error ${status}`}
       . Next try in{" "}
       {seconds > 90
         ? `${Math.round(seconds / 60)} minutes`

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { call, type PageProps, SignedOut, type State } from "./api";
+import { Memory } from "./memory";
 import { Models } from "./models";
 import { Overview } from "./overview";
 import { Playground } from "./playground";
@@ -14,6 +15,7 @@ const PAGES = {
   providers: "Providers",
   models: "Models",
   tasks: "Tasks",
+  memory: "Memory",
   requests: "Requests",
   playground: "Playground",
 };
@@ -62,16 +64,20 @@ export function App() {
     document.title = `${PAGES[page]} - modelgear`;
   }, [page]);
 
-  const change = useCallback(async (path: string, method: string, body?: unknown) => {
-    const next = await call<State>(path, method, body);
-    setState(next);
-    return next;
-  }, []);
+  const change = useCallback(
+    async (path: string, method: string, body?: unknown) => {
+      const next = await call<State>(path, method, body);
+      setState(next);
+      return next;
+    },
+    [],
+  );
 
   if (signedOut) {
     return (
       <Notice title="Open this page from modelgear">
-        Run this in the modelgear folder. It opens the page signed in to your copy.
+        Run this in the modelgear folder. It opens the page signed in to your
+        copy.
         <code className="mt-4 block rounded-md bg-muted px-3 py-2 text-foreground">
           uv run modelgear ui
         </code>
@@ -117,12 +123,17 @@ export function App() {
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {trouble && (
-          <p className="bg-card px-6 py-2 text-destructive text-sm" role="alert">
+          <p
+            className="bg-card px-6 py-2 text-destructive text-sm"
+            role="alert"
+          >
             {trouble}
           </p>
         )}
         {chatOpened && (
-          <div className={cn("min-h-0 flex-1", page !== "playground" && "hidden")}>
+          <div
+            className={cn("min-h-0 flex-1", page !== "playground" && "hidden")}
+          >
             <Playground state={state} />
           </div>
         )}
@@ -133,7 +144,8 @@ export function App() {
               {page === "providers" && <Providers {...props} />}
               {page === "models" && <Models {...props} />}
               {page === "tasks" && <Tasks {...props} />}
-              {page === "requests" && <Requests state={state} />}
+              {page === "memory" && <Memory />}
+              {page === "requests" && <Requests {...props} />}
             </div>
           </main>
         )}
@@ -142,7 +154,13 @@ export function App() {
   );
 }
 
-function Notice({ title, children }: { title: string; children: React.ReactNode }) {
+function Notice({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <main className="mx-auto flex h-full max-w-md flex-col justify-center p-6">
       <h1 className="font-semibold text-2xl tracking-tight">{title}</h1>

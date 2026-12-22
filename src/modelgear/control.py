@@ -29,9 +29,11 @@ from modelgear.config import (
     save_config,
 )
 from modelgear.health import Health
-from modelgear.helpers import HELPERS
+from modelgear.helpers import HELPERS, allowed
 from modelgear.integrations import claude_code
 from modelgear.keys import delete_key, find_key, save_key
+from modelgear.memory import Memory
+from modelgear.memory import Refused as MemoryRefused
 from modelgear.router import Router
 from modelgear.security import error_response
 from modelgear.store import helper_runs, recent, totals
@@ -46,6 +48,7 @@ NOT_CHAT = re.compile(
 LIST_LASTS = 600
 
 Named = Annotated[str, Path(pattern=NAME)]
+NoteId = Annotated[str, Path(pattern=r"^[0-9a-f]{12}$")]
 
 
 class Refused(Exception):
@@ -115,6 +118,10 @@ class NewTask(BaseModel):
     group: str
 
 
+class Correction(BaseModel):
+    tier: Literal["light", "heavy"]
+
+
 class HelperChange(BaseModel):
     edits: bool | None = None
     commands: bool | None = None
@@ -179,7 +186,11 @@ def control_routes(control: Control, token: str) -> APIRouter:
 
         def resting(target: Target) -> dict | None:
             rest = control.health.rest(target)
-            return rest and {"status": rest.status, "seconds": round(rest.until - now)}
+            return rest and {
+                "status": rest.status,
+                "seconds": round(rest.until - now),
+                "why": rest.why,
+            }
 
         providers = []
         for name, provider in config.providers.items():
@@ -226,6 +237,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                             "model": target.model,
                             "ready": control.ready(target.provider),
                             "resting": resting(target),
+                            "allowance": control.health.quotas.view(target),
                             "images": sight.sees(config, target, config.chat.model),
                         }
                         for target in group.targets
@@ -239,6 +251,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "claudeCode": claude_code.state_path().exists(),
             "helpers": helpers(config),
             "logs": {"text": config.logs.text},
+            "corrections": control.router.corrections.view(),
             "images": {
                 "describeWith": config.images.describe_with,
                 "ready": bool(config.images.describe_with)
@@ -271,6 +284,9 @@ def control_routes(control: Control, token: str) -> APIRouter:
                     "edits": settings.edits,
                     "commands": settings.commands,
                     "minutes": settings.minutes,
+                    "allowed": allowed(helper, settings.edits, settings.commands),
+                    "sandboxed": helper.always_sandboxed,
+                    "signIn": helper.sign_in,
                     "runs": len(mine),
                     "last": mine[0] if mine else None,
                 }
@@ -545,7 +561,41 @@ def control_routes(control: Control, token: str) -> APIRouter:
 
     @routes.get("/requests")
     def requests() -> list[dict]:
-        return [dict(row) for row in recent(home() / "modelgear.db", limit=100)][::-1]
+        learned = control.router.corrections
+        return [
+            {**dict(row), "correctTo": learned.can_correct(row["id"])}
+            for row in recent(home() / "modelgear.db", limit=100)
+        ][::-1]
+
+    notes = Memory()
+
+    @routes.get("/memory")
+    def memory() -> list[dict]:
+        return [note.view() for note in notes.everything()]
+
+    @routes.put("/memory/{id}", response_model=None)
+    async def change_note(id: NoteId, data: Text) -> Response:
+        try:
+            return JSONResponse(notes.change(id, data.text).view())
+        except MemoryRefused as error:
+            return error_response(400, "invalid_request_error", str(error))
+
+    @routes.delete("/memory/{id}", response_model=None)
+    async def forget_note(id: NoteId) -> dict:
+        notes.forget(id)
+        return {"ok": True}
+
+    @routes.put("/corrections/{id}", response_model=None)
+    async def correct(id: int, data: Correction) -> Response:
+        def work() -> None:
+            if not control.router.corrections.correct(id, data.tier):
+                raise Refused("This request can no longer be corrected.")
+
+        return change(work)
+
+    @routes.delete("/corrections/{id}", response_model=None)
+    async def forget_correction(id: Annotated[str, Path(pattern=r"^[0-9a-f]{12}$")]) -> Response:
+        return change(lambda: control.router.corrections.forget(id))
 
     @routes.get("/totals")
     def usage(hours: Annotated[int, Query(ge=1, le=720)] = 24) -> list[dict]:
