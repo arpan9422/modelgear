@@ -173,6 +173,7 @@ class HelperSettings(Strict):
     """A helper is another company's own agent that Claude Code can hand a whole task to."""
 
     edits: bool = False  # may it change files in the project
+    commands: bool = False  # and run commands, in its own sandbox; needs edits
     minutes: int = Field(20, ge=1, le=240)  # stopped after this long
 
 

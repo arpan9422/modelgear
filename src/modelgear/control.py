@@ -116,6 +116,7 @@ class NewTask(BaseModel):
 
 class HelperChange(BaseModel):
     edits: bool | None = None
+    commands: bool | None = None
     minutes: int | None = Field(None, ge=1, le=240)
 
 
@@ -251,6 +252,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                     "install": helper.install,
                     "rules": helper.rules,
                     "edits": settings.edits,
+                    "commands": settings.commands,
                     "minutes": settings.minutes,
                     "runs": len(mine),
                     "last": mine[0] if mine else None,

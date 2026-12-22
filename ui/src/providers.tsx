@@ -16,8 +16,8 @@ export function Providers({ state, change }: PageProps) {
   return (
     <>
       <Heading name="Providers">
-        The services that run the models. modelgear uses your own API keys and keeps them in this
-        computer's keychain.
+        The services that run the models, and helpers such as Antigravity that take whole tasks.
+        modelgear uses your own API keys and keeps them in this computer's keychain.
       </Heading>
 
       <ul className="divide-y rounded-xl bg-card px-5">
@@ -30,6 +30,8 @@ export function Providers({ state, change }: PageProps) {
           />
         ))}
       </ul>
+
+      <Helpers change={change} state={state} />
 
       <h2 className="mt-10 font-semibold text-xl tracking-tight">Connect another</h2>
       <ul className="mt-3 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -56,8 +58,6 @@ export function Providers({ state, change }: PageProps) {
           </button>
         </li>
       </ul>
-
-      <Helpers change={change} state={state} />
 
       <Popup onClose={() => setForm(null)} open={form !== null}>
         {form && <ProviderForm change={change} done={() => setForm(null)} form={form} />}

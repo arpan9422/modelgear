@@ -23,7 +23,7 @@ from modelgear.helpers import HELPERS, Helper, Job, Outcome, record
 log = logging.getLogger("modelgear")
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-PROGRESS_EVERY = 2.0  # seconds between progress messages
+PROGRESS_EVERY = 1.0  # seconds between progress messages
 STILL_WORKING = 60.0  # a sign of life when the helper is quiet, so the call is not dropped
 
 
@@ -158,6 +158,7 @@ class Server:
             task,
             self.folder,
             edits=edits,
+            commands=settings.commands,
             minutes=settings.minutes,
             progress=report,
         )
@@ -179,7 +180,7 @@ class Progress:
 
     def __init__(self, server: Server, token: object) -> None:
         self.server, self.token = server, token
-        self.count, self.last = 0, 0.0
+        self.count, self.last, self.said = 0, 0.0, ""
         self.done = threading.Event()
         self.started = time.monotonic()
 
@@ -187,8 +188,9 @@ class Progress:
         if self.token is None or self.done.is_set():
             return
         now = time.monotonic()
-        if not force and now - self.last < PROGRESS_EVERY:
-            return
+        if not force and message == self.said and now - self.last < PROGRESS_EVERY:
+            return  # each new step is shown; the same message is not repeated too often
+        self.said = message
         self.count += 1
         self.last = now
         self.server.send(
@@ -215,10 +217,17 @@ class Progress:
 
 def tool(helper: Helper, settings: HelperSettings) -> dict:
     label = helper.label
-    if settings.edits:
+    if settings.edits and settings.commands:
         edits = (
-            "With can_edit it may change files inside the project. It cannot run commands unless "
-            f"the user allowed them in {label}'s own permission settings."
+            "With can_edit it may change files inside the project and run commands, such as "
+            f"builds and tests. Commands run in {label}'s sandbox (the project, no internet); its "
+            "own checks refuse risky ones."
+        )
+    elif settings.edits:
+        edits = (
+            "With can_edit it may change files inside the project, but running commands is "
+            "turned off: a task that needs a command stops without an answer. For those, have it "
+            "only edit files and run builds or tests here afterwards."
         )
     else:
         edits = "Changing files is turned off in modelgear's settings, so it can only read."
@@ -260,6 +269,8 @@ def answer(helper: Helper, outcome: Outcome) -> str:
     text = outcome.text
     if outcome.notices:
         text += "\n\nRefused during this run:\n" + "\n".join(f"- {n}" for n in outcome.notices)
+    if outcome.record:
+        text += "\n\n" + outcome.record
     if outcome.status in ("done", "failed", "timeout") and outcome.seconds:
         used = f" and used {outcome.tokens:,} tokens" if outcome.tokens else ""
         text += (

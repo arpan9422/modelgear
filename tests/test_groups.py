@@ -379,7 +379,12 @@ def test_helper_settings_can_be_changed(monkeypatch):
         changed = api.put("/ui/api/helpers/antigravity", json={"edits": True}).json()
         assert changed["helpers"][0]["edits"] is True
         api.put("/ui/api/helpers/antigravity", json={"minutes": 40})
-        assert load_config().helpers["antigravity"].model_dump() == {"edits": True, "minutes": 40}
+        api.put("/ui/api/helpers/antigravity", json={"commands": True})
+        assert load_config().helpers["antigravity"].model_dump() == {
+            "edits": True,
+            "commands": True,
+            "minutes": 40,
+        }
         assert api.put("/ui/api/helpers/antigravity", json={"minutes": 0}).status_code == 422
         assert api.put("/ui/api/helpers/nobody", json={"edits": True}).status_code == 404
 

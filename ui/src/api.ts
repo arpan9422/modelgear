@@ -65,6 +65,7 @@ export type Helper = {
   install: string;
   rules: string;
   edits: boolean;
+  commands: boolean;
   minutes: number;
   runs: number;
   last: HelperRun | null;

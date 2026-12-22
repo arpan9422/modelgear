@@ -35,7 +35,7 @@ Google also has a pilot that shares AI Ultra plans with seven listed apps. model
 
 **Status, 2026-12-22: Antigravity is built.** Tested with real `agy` 1.5.21: a read-only task answered while its file write and command were refused, an editing task changed a file but its command was refused, and real Claude Code reported the tool server as connected. Not yet tried: a full task typed into Claude Code.
 
-Found while building: Antigravity's `plan` mode is only an instruction to its model, so read-only runs use deny rules passed with `--settings` instead. `agy -p` defaults to `auto` mode, which edits files, so every run sets `--mode accept-edits`.
+Found while building: Antigravity's `plan` mode is only an instruction to its model, so read-only runs use deny rules passed with `--settings` instead. `agy -p` defaults to `auto` mode, which edits files, so every run sets its mode. A refused command ends Antigravity's whole run without an answer, so stage-sized tasks failed until "Can run commands" was added (off by default, uses `--mode auto`; tested with a real `npm test`).
 
 **What the user gets.** In Claude Code they type `/antigravity find out why the login test fails`, or Claude hands over a task itself. Antigravity does it on the user's own quota and the answer comes back into the conversation.
 

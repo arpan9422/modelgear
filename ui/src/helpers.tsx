@@ -6,7 +6,7 @@ const LIMITS = [10, 20, 40, 60, 120];
 /** Other companies' agents that Claude Code can hand a whole task to, on the person's own plan. */
 export function Helpers({ state, change }: PageProps) {
   return (
-    <section aria-labelledby="helpers" className="mt-12">
+    <section aria-labelledby="helpers" className="mt-10">
       <h2 className="font-semibold text-xl tracking-tight" id="helpers">
         Helpers
       </h2>
@@ -26,7 +26,7 @@ export function Helpers({ state, change }: PageProps) {
 
 function Row({ helper, change }: { helper: Helper; change: PageProps["change"] }) {
   const { working, fault, run } = useAction();
-  const save = (body: Partial<Pick<Helper, "edits" | "minutes">>) =>
+  const save = (body: Partial<Pick<Helper, "edits" | "commands" | "minutes">>) =>
     void run(() => change(`helpers/${helper.name}`, "PUT", body));
   const command = `/${helper.name}`;
 
@@ -76,6 +76,16 @@ function Row({ helper, change }: { helper: Helper; change: PageProps["change"] }
             />
             Can change files in the project
           </label>
+          <label className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground">
+            <input
+              checked={helper.edits && helper.commands}
+              className="size-4 accent-(--primary)"
+              disabled={working || !helper.edits}
+              onChange={(event) => save({ commands: event.target.checked })}
+              type="checkbox"
+            />
+            Can run commands
+          </label>
           <div className="flex items-center gap-2 text-sm">
             <label htmlFor={`${helper.name}-minutes`}>Stop it after</label>
             <Choose
@@ -92,9 +102,11 @@ function Row({ helper, change }: { helper: Helper; change: PageProps["change"] }
       )}
       {helper.installed && (
         <p className="mt-2 text-muted-foreground text-sm">
-          {helper.edits
-            ? "It may edit files inside the project, but not run commands unless you allowed them in its own settings."
-            : "It can only read the project: changing files and running commands are refused."}
+          {!helper.edits
+            ? "It can only read the project: changing files and running commands are refused."
+            : helper.commands
+              ? `It may edit files inside the project and run commands such as builds and tests. Commands run in ${helper.label}'s sandbox, with no internet, and its own checks refuse risky ones.`
+              : "It may edit files inside the project, but not run commands. A task that needs a build or test stops without an answer."}
         </p>
       )}
       <div aria-live="polite" className="mt-1 text-sm">

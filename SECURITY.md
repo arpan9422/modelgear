@@ -12,7 +12,7 @@ Use **Report a vulnerability** on the repository's Security tab. Do not open a p
 - The control page needs a sign-in that only `modelgear ui` or `modelgear chat` opens. It can replace a provider key but never shows one.
 - A provider's key goes only to that provider's own address.
 - Tasks are classified on this computer. The only thing modelgear downloads is the classifier's language model, from Hugging Face, and it refuses a file whose checksum differs.
-- Helpers such as Antigravity run as their own official program, in the project folder. The task reaches them on standard input, never through a shell, and Claude or modelgear tokens are removed from their environment. Unless the user allows edits, they run with deny rules for file changes, commands and downloads. modelgear never reads their sign-in.
+- Helpers such as Antigravity run as their own official program, in the project folder. The task reaches them on standard input, never through a shell, and Claude or modelgear tokens are removed from their environment. Unless the user allows edits, they run with deny rules for file changes, commands and downloads. Commands run only if the user also allows them, and then inside Antigravity's own sandbox and checks. modelgear never reads their sign-in.
 - Provider keys are kept in the system keychain. Keys, tokens and prompts are never logged. The examples you write for task groups are saved in the settings file.
 
 It does not protect against other programs running under your own user account: they can read your files, including the local token.

@@ -99,7 +99,7 @@ def test_claude_and_modelgear_secrets_are_not_passed_on(tmp_path, fake, monkeypa
 def test_progress_names_what_it_is_doing(tmp_path, fake):
     said = []
     job(tmp_path, progress=said.append).run()
-    assert said == ["Antigravity is using view_file", "Antigravity is writing its answer"]
+    assert said == ["Antigravity is reading view_file", "Antigravity is writing"]
 
 
 @pytest.mark.parametrize(
@@ -321,3 +321,178 @@ def test_a_tool_server_the_user_already_has_is_left_alone(monkeypatch):
 def test_messages_in_the_systems_own_encoding_are_read():
     assert helpers.decode("tool \u2014 denied".encode()) == "tool \u2014 denied"
     assert "\ufffd" not in helpers.decode("caf\u00e9".encode("cp1252"))
+
+
+def test_commands_need_both_settings_and_use_antigravitys_auto_mode(tmp_path, fake):
+    def mode() -> str:
+        argv = fake()["argv"]
+        return argv[argv.index("--mode") + 1]
+
+    job(tmp_path, edits=True).run()
+    assert mode() == "accept-edits"
+    Job(ANTIGRAVITY, "agy", "x", tmp_path / "project", edits=False, minutes=1, commands=True).run()
+    assert mode() == "accept-edits" and "--settings" in fake()["argv"]
+    Job(ANTIGRAVITY, "agy", "x", tmp_path / "project", edits=True, minutes=1, commands=True).run()
+    assert mode() == "auto" and "--dangerously-skip-permissions" not in fake()["argv"]
+
+
+@pytest.mark.parametrize(
+    ("edits", "commands", "words"),
+    [(False, False, "can_edit"), (True, False, "Can run commands"), (True, True, "own checks")],
+)
+def test_a_refused_command_is_explained(tmp_path, fake, monkeypatch, edits, commands, words):
+    monkeypatch.setenv("FAKE_AGY_MODE", "gave-up")
+    outcome = Job(
+        ANTIGRAVITY, "agy", "x", tmp_path / "project", edits=edits, minutes=1, commands=commands
+    ).run()
+    assert outcome.status == "failed" and words in outcome.text
+    assert "needed to run a command" in outcome.text
+
+
+def test_the_tool_says_whether_it_can_run_commands(tmp_path, fake):
+    srv, out = server(tmp_path)
+    save_config(Config(helpers={"antigravity": HelperSettings(edits=True, commands=True)}))
+    srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert "run commands" in out.messages()[0]["result"]["tools"][0]["description"]
+    srv.handle(call(2, can_edit=True))
+    finish(srv)
+    argv = fake()["argv"]
+    assert argv[argv.index("--mode") + 1] == "auto"
+
+
+def git(folder, *args) -> str:
+    done = subprocess.run(  # noqa: S603
+        ["git", "-C", str(folder), *args],
+        capture_output=True,
+        text=True,
+        check=True,  # noqa: S607
+    )
+    return done.stdout
+
+
+def project_in_git(tmp_path) -> Path:
+    folder = tmp_path / "project"
+    git(folder, "init", "-q")
+    git(folder, "config", "user.email", "t@example.com")
+    git(folder, "config", "user.name", "t")
+    (folder / "list.txt").write_text("alpha\nbeta\ngamma\n")
+    (folder / "staged.txt").write_text("mine\n")
+    git(folder, "add", "list.txt")
+    git(folder, "commit", "-qm", "start")
+    git(folder, "add", "staged.txt")  # the user's own staged work
+    (folder / "loose.txt").write_text("not staged\n")
+    return folder
+
+
+def run_work(tmp_path, said=None):
+    return Job(
+        ANTIGRAVITY,
+        "agy",
+        "x",
+        tmp_path / "project",
+        edits=True,
+        minutes=1,
+        commands=True,
+        progress=(said.append if said is not None else None),
+    ).run()
+
+
+def test_the_record_shows_its_words_steps_diffs_and_command_output(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "work")
+    folder = project_in_git(tmp_path)
+    index = (folder / ".git" / "index").read_bytes()
+    status = git(folder, "status", "--porcelain")
+    said = []
+    outcome = run_work(tmp_path, said)
+    steps = [line for line in said if not line.endswith("writing")]
+    assert steps[:2] == ["Antigravity is reading `list.txt`", "Antigravity is editing `list.txt`"]
+    assert "Antigravity is running `npm test`" in said
+    # It stopped at a refused command, so this is not a finished answer.
+    assert outcome.status == "failed" and "own checks" in outcome.text
+    assert "What it wrote before it stopped:\nI will fix the list and add a note." in outcome.text
+    record = outcome.record
+    assert "5 tool steps" in record
+    assert "thought for 321 tokens" in record and "does not share its thinking" in record
+    assert "- `list.txt` (+1 -1)" in record and "- `sub/note.txt` (new, 1 line)" in record
+    assert "staged.txt" not in record and "loose.txt" not in record  # not changed in the run
+    assert "-beta" in record and "+BETA" in record and "+hi" in record
+    assert "Ran `npm test`" in record and "line 59" in record and "line 5\n" not in record
+    assert "21 earlier lines" in record
+    assert "Refused or failed: permission check failed: denied" in record
+    assert "> I will fix" not in record  # its answer is not repeated in the record
+    # The user's own staging area and files are as they were, apart from the helper's work.
+    assert (folder / ".git" / "index").read_bytes() == index
+    after = git(folder, "status", "--porcelain").splitlines()
+    assert set(status.splitlines()) <= set(after)
+    assert sorted(set(after) - set(status.splitlines())) == [" M list.txt", "?? sub/"]
+    assert git(folder, "diff", "--cached", "--name-only").split() == ["staged.txt"]
+
+
+def test_outside_git_edited_files_are_still_named(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "work")
+    (tmp_path / "project" / "list.txt").write_text("alpha\nbeta\ngamma\n")
+    record = run_work(tmp_path).record
+    assert "- `list.txt` (" in record and "- `sub/note.txt` (" in record
+
+
+def test_the_record_reaches_claude_code(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "work")
+    project_in_git(tmp_path)
+    save_config(Config(helpers={"antigravity": HelperSettings(edits=True, commands=True)}))
+    srv, out = server(tmp_path)
+    srv.handle(call(1, can_edit=True))
+    finish(srv)
+    progress = [m["params"]["message"] for m in out.messages() if "method" in m]
+    assert "Antigravity is reading `list.txt`" in progress
+    text = out.messages()[-1]["result"]["content"][0]["text"]
+    assert "## How Antigravity worked" in text and "+BETA" in text
+    assert b"BETA" not in (home() / "modelgear.db").read_bytes()
+
+
+def test_a_real_antigravity_stream_is_understood(tmp_path):
+    from modelgear.activity import Activity
+
+    activity = Activity(tmp_path, use_git=False)
+    steps = [
+        {"state": "DONE", "step_type": "user_input"},
+        {"state": "ACTIVE", "step_type": "agent_response", "text_delta": "Checking."},
+        {"state": "DONE", "step_type": "agent_response", "usage": {}},
+        {
+            "step_index": 3,
+            "state": "ACTIVE",
+            "step_type": "tool",
+            "tool_name": "run_command",
+            "tool_info": {"name": "run_command", "parameters": {"CommandLine": "npm test"}},
+        },
+        {
+            "step_index": 3,
+            "state": "DONE",
+            "step_type": "tool",
+            "tool_name": "run_command",
+            "duration_seconds": 14.2,
+            "tool_info": {
+                "name": "run_command",
+                "parameters": {"CommandLine": "npm test"},
+                "output": "Command exited with code 0.\n42",
+            },
+        },
+        {"state": "DONE", "step_type": "checkpoint"},
+    ]
+    said = [activity.feed(step) for step in steps]
+    assert said == [None, None, None, "running `npm test`", None, None]
+    record = activity.report("Antigravity", "42", None)
+    assert "> Checking." in record and "1. Ran `npm test` (14 s)" in record and "\n42\n" in record
+
+
+def test_the_sandboxs_powershell_profile_error_is_left_out():
+    from modelgear.activity import tail
+
+    output = (
+        "Command exited with code 0.\r\n\r\nCommand output:\r\nAccess is denied\r\n"
+        "At line:1 char:1\r\n+ . 'C:\\Users\\me\\Documents\\WindowsPowerShell\\profile.ps1'\r\n"
+        "+ ~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : OperationStopped: (:) [], "
+        "UnauthorizedAccessException\r\n    + FullyQualifiedErrorId : "
+        "System.UnauthorizedAccessException\r\n \r\nok\r\n"
+    )
+    assert tail(output) == "Command exited with code 0.\n\nCommand output:\nok"
+    assert "Access is denied" in tail("Access is denied\nsomething else")

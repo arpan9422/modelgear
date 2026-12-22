@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from modelgear.activity import Activity
 from modelgear.config import home
 from modelgear.store import connect
 
@@ -68,15 +69,19 @@ def found() -> list[Helper]:
     return [helper for helper in HELPERS.values() if helper.find()]
 
 
-def agy_rules(edits: bool) -> list[str]:
+def agy_rules(edits: bool, commands: bool = False) -> list[str]:
     """Antigravity's options for one run.
 
     `--mode accept-edits` lets it change files inside the project only, and still makes it ask
     before running commands. Nobody can answer in a run like this, so anything it would ask
-    about is refused. Its `plan` mode is only an instruction to the model, so it is not used to
-    keep a run read-only: deny rules are.
+    about is refused, and Antigravity then gives up on the whole task. `--mode auto` also runs
+    commands, inside its sandbox (the project and temporary folders, no network), and lets
+    Antigravity's own checks pass only safe, reversible ones outside it; the rest are still
+    refused. Its `plan` mode is only an instruction to the model, so it is not used to keep a
+    run read-only: deny rules are.
     """
-    args = ["--mode", "accept-edits", "--disable-slash-commands"]
+    mode = "auto" if edits and commands else "accept-edits"
+    args = ["--mode", mode, "--disable-slash-commands"]
     if not edits:
         rules = own_rules()
         deny = rules.get("deny", [])
@@ -112,6 +117,7 @@ class Outcome:
     seconds: float = 0.0
     tokens: int | None = None
     notices: list[str] = field(default_factory=list)
+    record: str = ""  # step by step, what it did
 
 
 class Job:
@@ -126,10 +132,12 @@ class Job:
         *,
         edits: bool,
         minutes: float,
+        commands: bool = False,
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.helper, self.program, self.task, self.folder = helper, program, task, folder
         self.edits, self.minutes = edits, minutes
+        self.commands = edits and commands
         self.progress = progress or (lambda message: None)
         self._process: subprocess.Popen | None = None
         self._ended: str | None = None
@@ -154,14 +162,17 @@ class Job:
             "stream-json",
             "--output-format",
             "stream-json",
-            *agy_rules(self.edits),
+            *agy_rules(self.edits, self.commands),
         ]
 
     def run(self) -> Outcome:
         started = time.monotonic()
         label = self.helper.label
+        # Recorded before the helper starts, so every change it makes can be shown.
+        activity = Activity(self.folder)
         with self._lock:
             if self._ended:
+                activity.discard()
                 return Outcome(self._ended, f"{label} was not started.")
             try:
                 process = subprocess.Popen(  # noqa: S603 - the user's own agy, no shell
@@ -174,6 +185,7 @@ class Job:
                     **detached(),
                 )
             except OSError as error:
+                activity.discard()
                 return Outcome("failed", f"{label} could not be started: {error}")
             self._process = process
         timer = threading.Timer(self.minutes * 60, self._stop, ("timeout",))
@@ -207,18 +219,25 @@ class Job:
                 step = event["step_update"]
                 if step.get("step_type") == "agent_response" and step.get("text_delta"):
                     said.append(str(step["text_delta"]))
-                if step.get("state") == "ACTIVE" and step.get("tool_name"):
-                    self.progress(f"{label} is using {step['tool_name']}")
+                if doing := activity.feed(step):
+                    self.progress(f"{label} is {doing}")
                 elif step.get("state") == "ACTIVE" and step.get("step_type") == "agent_response":
-                    self.progress(f"{label} is writing its answer")
+                    self.progress(f"{label} is writing")
         process.wait()
         timer.cancel()
         reader.join(5)
+        activity.finish()
         with self._lock:
             ended = self._ended
             self._ended = self._ended or "ended"
         outcome = self.judge(ended, result, said, list(errors), process.returncode)
         outcome.seconds = round(time.monotonic() - started, 1)
+        usage = (result or {}).get("usage")
+        thinking = usage.get("thinking_tokens") if isinstance(usage, dict) else None
+        replied = str((result or {}).get("response") or "").strip() or outcome.text
+        outcome.record = activity.report(
+            label, replied, thinking if isinstance(thinking, int) else None
+        )
         return outcome
 
     def judge(
@@ -238,14 +257,21 @@ class Job:
             usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
             tokens = usage.get("total_tokens")
             tokens = tokens if isinstance(tokens, int) else None
+            refused = result.get("denied_actions")
+            refused = [
+                str(item.get("action") or item.get("display_name"))
+                for item in (refused if isinstance(refused, list) else [])
+                if isinstance(item, dict)
+            ]
             if result.get("status") == "SUCCESS":
                 text = str(result.get("response") or "".join(said)).strip()
-                return Outcome(
-                    "done",
-                    text or f"{label} finished without writing an answer.",
-                    tokens=tokens,
-                    notices=notices,
-                )
+                if text and not refused:
+                    return Outcome("done", text, tokens=tokens, notices=notices)
+                # A refused action ends Antigravity's whole run, before it has finished.
+                stopped = self.gave_up(notices, refused)
+                if text:
+                    stopped += f"\n\nWhat it wrote before it stopped:\n{text}"
+                return Outcome("failed", stopped, tokens=tokens, notices=notices)
             problem = result.get("error") or f"it ended with status {result.get('status')}"
             return Outcome("failed", f"{label} stopped: {problem}", tokens=tokens, notices=notices)
         last = " ".join(line.strip() for line in errors[-6:] if line.strip())
@@ -257,6 +283,30 @@ class Job:
             )
         why = f" Its last message: {last[:600]}" if last else ""
         return Outcome("failed", f"{label} ended without an answer (exit code {code}).{why}")
+
+    def gave_up(self, notices: list[str], refused: list[str] = ()) -> str:
+        label = self.helper.label
+        said = [*notices, *refused]
+        if not any("command" in line.lower() for line in said):
+            if refused:
+                return f"{label} stopped early: it was refused {', '.join(refused)}."
+            return f"{label} finished without writing an answer."
+        if not self.edits:
+            how = "Ask again with can_edit, if the user wants it to make changes."
+        elif not self.commands:
+            how = (
+                "Running commands is turned off for it. The user can turn on Can run commands "
+                f"for {label} in modelgear's control page, under Providers. Otherwise split the "
+                "task so it only edits files, and run the commands here afterwards."
+            )
+        else:
+            how = (
+                f"{label}'s own checks refused that command. Run it here, or the user can allow "
+                f"it with a rule in {label}'s own settings."
+            )
+        return (
+            f"{label} stopped without an answer: it needed to run a command it may not run. {how}"
+        )
 
 
 def read_lines(stream, into: deque[str]) -> None:
