@@ -21,6 +21,7 @@ from modelgear.config import (
     ConfigError,
     Group,
     HelperSettings,
+    Images,
     Provider,
     Target,
     TaskGroup,
@@ -120,6 +121,10 @@ class HelperChange(BaseModel):
     minutes: int | None = Field(None, ge=1, le=240)
 
 
+class ImageChange(BaseModel):
+    describe_with: str | None = None
+
+
 class Switch(BaseModel):
     enabled: bool
 
@@ -142,6 +147,7 @@ def clean_key(key: str) -> str:
 def control_routes(control: Control, token: str) -> APIRouter:
     routes = APIRouter(prefix="/ui/api")
     lists: dict[str, tuple[float, list[dict]]] = {}
+    sight = control.router.sight
 
     def change(work: Callable[[], None]) -> Response:
         try:
@@ -216,6 +222,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                             "model": target.model,
                             "ready": control.ready(target.provider),
                             "resting": resting(target),
+                            "images": sight.sees(config, target, config.chat.model),
                         }
                         for target in group.targets
                     ],
@@ -227,6 +234,11 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "classifier": getattr(control.classify, "status", "words"),
             "claudeCode": claude_code.state_path().exists(),
             "helpers": helpers(config),
+            "images": {
+                "describeWith": config.images.describe_with,
+                "ready": bool(config.images.describe_with)
+                and control.ready(Target.parse(config.images.describe_with).provider),
+            },
             "folder": str(home() / "workspace"),
             "config": str(home() / "config.yaml"),
         }
@@ -259,6 +271,25 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 }
             )
         return found
+
+    @routes.put("/images", response_model=None)
+    async def set_images(data: ImageChange) -> Response:
+        def work() -> None:
+            try:
+                images = Images(
+                    **{**control.config.images.model_dump(), "describe_with": data.describe_with}
+                )
+            except ValidationError as error:
+                raise Refused(reason(error)) from None
+            if images.describe_with:
+                target = Target.parse(images.describe_with)
+                if target.provider not in control.config.providers:
+                    raise Refused(f"Connect {target.provider} first.")
+                if sight.sees(control.config, target) is False:
+                    raise Refused(f"{target.model} cannot see images, so it cannot describe them.")
+            control.change(images=images.model_dump())
+
+        return change(work)
 
     @routes.put("/helpers/{name}", response_model=None)
     async def set_helper(name: Named, data: HelperChange) -> Response:
@@ -309,7 +340,12 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 groups[title] = {"models": left, "use": group.use}
             providers = control.config.model_dump()["providers"]
             del providers[name]
-            control.change(providers=providers, groups=groups)
+            images = control.config.images.model_dump()
+            if (images["describe_with"] or "").startswith(f"{name}/"):
+                images["describe_with"] = None
+            for listed in ("can_see", "cannot_see"):
+                images[listed] = [t for t in images[listed] if not t.startswith(f"{name}/")]
+            control.change(providers=providers, groups=groups, images=images)
             delete_key(name)
             control.keys.pop(name, None)
             control.health.forget(name)
@@ -375,13 +411,16 @@ def control_routes(control: Control, token: str) -> APIRouter:
                         "You can still type a model's name."
                     )
             found = []
-            for row in reply.json()["data"]:
+            rows = reply.json()["data"]
+            sight.learn(provider.host, rows)
+            for row in rows:
                 id = str(row["id"]).removeprefix("models/")
                 if NOT_CHAT.search(id):
                     continue
                 price = row.get("pricing") or {}
                 free = price.get("prompt") == "0" and price.get("completion") == "0"
-                found.append({"id": id, "free": free})
+                images = sight.sees(control.config, Target(name, id))
+                found.append({"id": id, "free": free, "images": images})
             return sorted(found, key=lambda row: row["id"])
         except httpx.HTTPError:
             if provider.auth == "none":

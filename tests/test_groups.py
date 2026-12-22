@@ -35,7 +35,7 @@ def openai_reply(request):
 
 
 @contextmanager
-def network(groups, *, tasks=None, keys=None, classify=by_words, **providers):
+def network(groups, *, tasks=None, keys=None, classify=by_words, images=None, **providers):
     """Any number of fake providers behind one modelgear."""
     urls, stack = {}, []
     try:
@@ -56,6 +56,7 @@ def network(groups, *, tasks=None, keys=None, classify=by_words, **providers):
                     n: g if isinstance(g, dict) else {"models": g} for n, g in groups.items()
                 },
                 "tasks": tasks or {},
+                "images": images or {},
             }
         )
         keys = dict.fromkeys(providers, "key-for-tests") if keys is None else keys

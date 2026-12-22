@@ -43,6 +43,16 @@ There are always two groups, **heavy** and **light**. Add your own, such as one 
 
 If every model in a group fails, heavy answers.
 
+### Images
+
+Agents send screenshots, for example of a page they are building. Many open models read text only, and refuse a request with an image in it.
+
+- **A model that can see goes first.** A request with an image goes to a model in the chosen group that can see images, marked with an image icon on the Models page. If the group has none, it goes to heavy. modelgear knows from OpenRouter's public model list, Mistral's and Fireworks' own lists, and model names. For a model it cannot tell about, add it to `images.can_see` or `images.cannot_see` in the settings file.
+- **Or a small model describes them.** Under **Models → Images**, choose a small model that can see, such as Gemini Flash-Lite or Gemma 4. Then every model can take screenshots: for each one that cannot see, each image is replaced by a description that this model writes, covering the layout, the exact text, colours and anything that looks broken. Only the image changes; the rest of the request is sent as it was.
+- Each image is described once, then remembered in memory while modelgear runs, so a screenshot that comes again on later turns costs nothing and keeps the prompt cache. Descriptions are never saved.
+- If describing fails, the request still goes, with a note in the image's place saying so. The Requests page shows how many images were described, and by which model.
+- A description loses detail. When the exact look matters, a model that can see does better, so put one in the group if you can.
+
 ## How it chooses
 
 | Request | Goes to |
@@ -142,7 +152,7 @@ The page saves its changes to `~/.modelgear/config.yaml`, and keeps your last ha
 - **API keys, plus plans whose owner allows it.** modelgear does not accept Claude Pro or Max logins. If you use a Claude subscription today, requests through modelgear are billed to your API account instead, which may cost you more. Antigravity is used only as a helper, as its terms allow.
 - Prompts and replies are never saved or logged. Token counts, models and reasons are, in `~/.modelgear/modelgear.db`.
 - Your provider keys stay in the system keychain. Your agents only see a local token.
-- Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it. A helper sends the files it reads to its own company.
+- Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it. Images also go to the model you chose to describe them. A helper sends the files it reads to its own company.
 - Anthropic does not support routing Claude Code to non-Claude models.
 - modelgear is an independent project and is not affiliated with Anthropic.
 

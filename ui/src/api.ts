@@ -42,6 +42,8 @@ export type GroupModel = {
   id: string;
   provider: string;
   model: string;
+  // Whether it can see images. null when modelgear cannot tell.
+  images: boolean | null;
   ready: boolean;
   resting: { status: number; seconds: number } | null;
 };
@@ -84,6 +86,7 @@ export type State = {
   classifier: "loading" | "trained" | "words";
   claudeCode: boolean;
   helpers: Helper[];
+  images: { describeWith: string | null; ready: boolean };
   folder: string;
   config: string;
 };

@@ -206,6 +206,11 @@ def _user(blocks: list[dict], host: str) -> list[dict]:
     return [*results, {"role": "user", "content": content}]
 
 
+def image_part(block: dict) -> dict:
+    """An Anthropic image block, in the OpenAI format."""
+    return _image(block)
+
+
 def _image(block: dict) -> dict:
     source = block["source"]
     url = source.get("url") or f"data:{source.get('media_type')};base64,{source.get('data')}"

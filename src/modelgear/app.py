@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -20,6 +21,7 @@ from modelgear.classifier import by_words
 from modelgear.config import AS_ASKED, Config, Provider, Target, home
 from modelgear.control import Control, control_routes
 from modelgear.health import Health
+from modelgear.images import MAX_TOKENS, PROMPT, Describer, Sight, Unseen
 from modelgear.message import Body
 from modelgear.relay import REQUEST_DROP, Attempt, Failure, Record, Relay, clean_headers
 from modelgear.router import Decision, Router
@@ -68,15 +70,29 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     health = Health()
     match = TaskMatcher(classify)
     match.configure(config.tasks)
-    router = Router(config, store, classify=classify, match=match, health=health)
+    sight, describer = Sight(), Describer()
+    router = Router(config, store, classify=classify, match=match, health=health, sight=sight)
     notes, origins = translate.Notes(), Origins()
+
+    async def learn_sight(client: httpx.AsyncClient) -> None:
+        """OpenRouter's public list says which of its models can see images. No key is sent."""
+        for provider in router.config.providers.values():
+            if provider.host == "openrouter.ai":
+                try:
+                    reply = await client.get(f"{provider.base_url}/v1/models", timeout=30)
+                    sight.learn(provider.host, reply.json()["data"])
+                except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                    log.info("could not read OpenRouter's model list; judging models by name")
+                return
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         limits = httpx.Limits(max_connections=None, max_keepalive_connections=20)
         async with httpx.AsyncClient(timeout=TIMEOUT, limits=limits, verify=tls()) as client:
             app.state.client = client
+            learning = asyncio.create_task(learn_sight(client))
             yield
+            learning.cancel()
         store.close()
 
     app = FastAPI(
@@ -112,10 +128,84 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             return [(b"authorization", f"Bearer {keys[name]}".encode())]
         return [(b"x-api-key", keys[name].encode())]
 
-    def write(group: str, target: Target, request: Request, raw: bytes, body: Body | None):
-        """Write the request for one model. Changes nothing the model's provider can accept."""
+    async def look(block: dict) -> str:
+        """Ask the model chosen for describing images what one image shows."""
+        target = Target.parse(router.config.images.describe_with or "")
+        provider = router.config.providers[target.provider]
+        if not ready(target.provider):
+            raise Unseen(f"no API key for {target.provider}")
+        client: httpx.AsyncClient = app.state.client
+        headers = [(b"content-type", b"application/json"), *key_headers(target.provider, provider)]
+        ask = {"type": "text", "text": "Describe this image."}
+        if provider.format == "anthropic":
+            url = f"{provider.base_url}/v1/messages"
+            headers.append((b"anthropic-version", b"2023-06-01"))
+            data = {
+                "model": target.model,
+                "max_tokens": MAX_TOKENS,
+                "system": PROMPT,
+                "messages": [{"role": "user", "content": [block, ask]}],
+            }
+        else:
+            url = f"{provider.base_url}/chat/completions"
+            data = {
+                "model": target.model,
+                "max_tokens": MAX_TOKENS,
+                "messages": [
+                    {"role": "system", "content": PROMPT},
+                    {"role": "user", "content": [translate.image_part(block), ask]},
+                ],
+            }
+        try:
+            reply = await client.post(url, headers=headers, json=data, timeout=120)
+        except httpx.HTTPError as error:
+            raise Unseen(f"{target.provider} could not be reached") from error
+        if reply.status_code >= 400:
+            raise Unseen(f"{target} answered with error {reply.status_code}")
+        try:
+            answer = reply.json()
+            if provider.format == "anthropic":
+                parts = answer["content"]
+                return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+            return answer["choices"][0]["message"].get("content") or ""
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise Unseen(f"{target} sent an answer that could not be read") from None
+
+    def write(
+        group: str,
+        target: Target,
+        request: Request,
+        raw: bytes,
+        body: Body | None,
+        *,
+        as_is: bool = False,
+    ) -> Attempt:
+        """Write the request for one model. Changes nothing the model's provider can accept.
+
+        Images are the exception: for a model that cannot see them, and only once its turn
+        comes, each image is replaced by a description, if the user chose a model to write them.
+        """
         provider = router.config.providers[target.provider]
         client: httpx.AsyncClient = app.state.client
+        describe_with = router.config.images.describe_with
+        if (
+            not as_is
+            and body is not None
+            and describe_with
+            and body.has_images
+            and router.sight.sees(router.config, target, body.model) is not True
+        ):
+            if provider.format == "openai" and (problem := translate.blocker(body.data)):
+                raise Untranslatable(f"{target} cannot take this request: {problem}")
+
+            async def prepare() -> Attempt:
+                data, note = await describer.replace(body.data, describe_with, look)
+                new = json.dumps(data, ensure_ascii=False).encode()
+                attempt = write(group, target, request, new, Body.parse(new), as_is=True)
+                attempt.note = note
+                return attempt
+
+            return Attempt(group, target, None, prepare=prepare)
         if provider.format == "openai":
             if body is None:
                 raise Untranslatable("The request is not valid")
@@ -194,7 +284,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     def other_path(request: Request, raw: bytes, body: Body | None, target: Target) -> Response:
         """Counting tokens and listing models, which belong to the main heavy model."""
         if router.config.providers[target.provider].format == "anthropic":
-            attempt = write("heavy", target, request, raw, body)
+            attempt = write("heavy", target, request, raw, body, as_is=True)
             return Relay(app.state.client, [attempt], app.state.records.append, health)
         if request.url.path == "/v1/models":
             names = [name for group in router.groups.values() for name in group.models]
@@ -213,18 +303,22 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             log.warning("not routed, sent as it arrived: %s", type(error).__name__)
             return None
 
-    def settle(decision: Decision, group: str, target: Target, failures: list[Failure]) -> None:
+    def settle(
+        decision: Decision, group: str, target: Target, failures: list[Failure], note: str = ""
+    ) -> None:
         """Note who really answered, if the first choice did not."""
         if failures:
             first = failures[0]
             what = f"answered with error {first.status}" if first.status else "could not be reached"
             decision.reason = f"{first.attempt.target.model} {what}"
+        if note and note not in decision.reason:
+            decision.reason += f"; {note}"
         decision.tier = group
         decision.provider, decision.sent = target.provider, target.model
 
     def about(decision: Decision, attempt: Attempt, failures: list[Failure]) -> dict[str, str]:
-        before = decision.tier
-        settle(decision, attempt.group, attempt.target, failures)
+        before, why = decision.tier, decision.reason
+        settle(decision, attempt.group, attempt.target, failures, attempt.note)
         shown = {
             "x-modelgear-request": str(decision.id),
             "x-modelgear-tier": decision.tier,
@@ -233,6 +327,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             "x-modelgear-reason": decision.reason,
         }
         decision.tier = before  # the router compares it with where the answer came from
+        decision.reason = why
         return shown
 
     def finished(decision: Decision | None, record: Record) -> None:
@@ -242,7 +337,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         if decision is None:
             return
         router.finished(decision, record)
-        settle(decision, record.group, record.target, record.failures)
+        settle(decision, record.group, record.target, record.failures, record.note)
         store.save_request(
             {
                 "id": decision.id,

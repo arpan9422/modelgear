@@ -177,6 +177,33 @@ class HelperSettings(Strict):
     minutes: int = Field(20, ge=1, le=240)  # stopped after this long
 
 
+class Images(Strict):
+    """Screenshots and other pictures, for models that cannot see them."""
+
+    # A small model that can see, which writes a description in place of each image for models
+    # that cannot. Without it, requests with images go to a model that can see them.
+    describe_with: str | None = None
+    # For models modelgear cannot tell about by itself.
+    can_see: list[str] = []
+    cannot_see: list[str] = []
+
+    @field_validator("describe_with")
+    @classmethod
+    def a_model(cls, value: str | None) -> str | None:
+        if value is not None:
+            target = Target.parse(value)
+            if target.model == AS_ASKED:
+                raise ValueError("needs a model name, not *")
+        return value
+
+    @field_validator("can_see", "cannot_see")
+    @classmethod
+    def models(cls, value: list[str]) -> list[str]:
+        for text in value:
+            Target.parse(text)
+        return value
+
+
 Name = Annotated[str, Field(pattern=NAME)]
 
 
@@ -193,6 +220,7 @@ class Config(Strict):
     routing: Routing = Routing()
     chat: Chat = Chat()
     helpers: dict[Name, HelperSettings] = {}
+    images: Images = Images()
 
     @model_validator(mode="before")
     @classmethod
@@ -234,6 +262,10 @@ class Config(Strict):
                 if name == "light" and known and not known.can_be_light:
                     names = ", ".join(n for n, m in MODELS.items() if m.can_be_light)
                     raise ValueError(f"{target.model} cannot be light. Claude models: {names}")
+        if self.images.describe_with:
+            provider = Target.parse(self.images.describe_with).provider
+            if provider not in self.providers:
+                raise ValueError(f"images.describe_with uses unknown provider '{provider}'")
         for name, task in self.tasks.items():
             if task.group not in self.groups:
                 raise ValueError(f"task '{name}' uses unknown group '{task.group}'")

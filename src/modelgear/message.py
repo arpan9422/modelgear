@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 
 from modelgear.models import Model
 
@@ -66,6 +67,12 @@ class Body:
     @property
     def model(self) -> str:
         return self.data["model"]
+
+    @cached_property
+    def has_images(self) -> bool:
+        from modelgear.images import has_images
+
+        return has_images(self.data)
 
     def with_model(self, name: str) -> bytes:
         start, end = self.model_span

@@ -18,6 +18,7 @@ from modelgear import translate
 from modelgear.classifier import FOLLOW_UP, Guess, by_words
 from modelgear.config import AS_ASKED, Config, Target
 from modelgear.health import Health
+from modelgear.images import Sight
 from modelgear.message import Body
 from modelgear.models import MODELS, Model, lookup
 from modelgear.relay import Record
@@ -77,8 +78,10 @@ class Router:
         classify: Callable[[str], Guess] = by_words,
         match: Callable[[str], Match | None] = lambda text: None,
         health: Health | None = None,
+        sight: Sight | None = None,
     ) -> None:
         self.classify = classify
+        self.sight = sight or Sight()
         self.match = match
         self.health = health or Health()
         self.store = store
@@ -246,6 +249,9 @@ class Router:
         return [target for target in self.targets[group] if not self._blocker(target, body)]
 
     def _blocker(self, target: Target, body: Body) -> str | None:
+        if body.has_images and not self.config.images.describe_with:
+            if not self.sight.sees(self.config, target, body.model):
+                return "it has an image, and this model is not known to see images"
         if self.config.providers[target.provider].format == "openai":
             return translate.blocker(body.data)
         if target.model == AS_ASKED:
@@ -260,6 +266,11 @@ class Router:
             targets = self.targets[group] if group == "heavy" else self.usable(group, body)
             if self.groups[group].use == "turns" and len(targets) > 1:
                 targets = self._turn(group, targets, talk)
+            if body.has_images:
+                ranked = self.sight.rank(self.config, targets, body.model)
+                if group == decision.tier and ranked[:1] != targets[:1]:
+                    decision.reason += "; it has an image, so a model that can see goes first"
+                targets = ranked
             for target in self.health.order(targets):
                 if target.model == AS_ASKED:
                     names = self.config.providers[target.provider].models

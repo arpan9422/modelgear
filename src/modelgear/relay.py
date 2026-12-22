@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -64,6 +64,7 @@ class Record:
     target: Target | None = None
     signatures: list[str] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
+    note: str = ""  # anything done to the request on the way, such as describing images
 
 
 @dataclass
@@ -72,9 +73,13 @@ class Attempt:
 
     group: str
     target: Target
-    request: httpx.Request
+    request: httpx.Request | None  # None until `prepare` has run
     stream: Callable[[], translate.Stream] | None = None  # set for OpenAI-format providers
     reply: Callable[[bytes], bytes] | None = None
+    # Work to do before sending, only if this model's turn comes, such as describing images.
+    # Gives the attempt to send instead.
+    prepare: Callable[[], Awaitable[Attempt]] | None = None
+    note: str = ""
 
 
 @dataclass
@@ -145,6 +150,9 @@ class Relay(Response):
             rest = self.attempts[i + 1 :]
             if attempt.target.provider in unreachable:
                 continue
+            if attempt.prepare:
+                attempt = await attempt.prepare()
+            assert attempt.request is not None  # noqa: S101 - written by prepare above
             try:
                 upstream = await self.client.send(attempt.request, stream=True)
             except httpx.HTTPError as error:
@@ -188,6 +196,7 @@ class Relay(Response):
                 target,
                 list(signed),
                 failures,
+                attempt.note,
             )
 
         if upstream is None:

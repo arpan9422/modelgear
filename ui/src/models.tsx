@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ImageIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +20,10 @@ const ABOUT: Record<string, string> = {
   light: "Cheap or fast models for small, clear tasks.",
 };
 
+type Listed = { id: string; free: boolean; images: boolean | null };
+
 export function Models({ state, change }: PageProps) {
-  // The group to add a model to, or "" to make a new group.
+  // The group to add a model to, "" to make a new group, or IMAGES to choose the describer.
   const [adding, setAdding] = useState<string | null>(null);
   const target = state.groups.find((group) => group.name === adding);
   return (
@@ -45,12 +47,88 @@ export function Models({ state, change }: PageProps) {
         New group
       </Button>
 
+      <Images change={change} choose={() => setAdding(IMAGES)} state={state} />
+
       <Popup onClose={() => setAdding(null)} open={adding !== null}>
         {adding !== null && (
-          <AddModel change={change} done={() => setAdding(null)} group={target} state={state} />
+          <AddModel
+            change={change}
+            describer={adding === IMAGES}
+            done={() => setAdding(null)}
+            group={target}
+            state={state}
+          />
         )}
       </Popup>
     </>
+  );
+}
+
+const IMAGES = "\u0000images";
+
+function Images({ state, change, choose }: PageProps & { choose: () => void }) {
+  const { working, fault, run } = useAction();
+  const chosen = state.images.describeWith;
+  const blind = state.groups.filter((group) => !group.models.some((model) => model.images));
+  const [provider, ...rest] = (chosen ?? "").split("/");
+  return (
+    <section aria-labelledby="images" className="mt-10 rounded-xl bg-card px-5 py-4">
+      <h2 className="text-lg" id="images">
+        Images
+      </h2>
+      <div className="max-w-prose space-y-2 text-muted-foreground text-sm">
+        <p>
+          When your agent sends a screenshot, it goes to a model in the chosen group that can see
+          images, marked <ImageIcon aria-label="with an image icon" className="inline size-4" />.
+        </p>
+        {chosen ? (
+          <p>
+            Models that cannot see get a description instead, written by{" "}
+            <span className="text-foreground">{modelName(rest.join("/"))}</span> at{" "}
+            {labelOf(state, provider)}. Each image is described once, and the description is kept
+            in memory only. Your screenshots also go to that provider.
+            {!state.images.ready && (
+              <span className="text-destructive"> Add its API key, or images cannot be described.</span>
+            )}
+          </p>
+        ) : (
+          <p>
+            For groups without such a model, a small model that can see can describe each image in
+            words for the others. Your screenshots then also go to its provider.
+          </p>
+        )}
+        {blind.length > 0 && (
+          <ul className="list-disc pl-5">
+            {blind.map((group) => (
+              <li key={group.name}>
+                {title(group.name)} has no model known to see images
+                {chosen
+                  ? ", so its models get descriptions."
+                  : group.name === "heavy"
+                    ? ", so screenshots there may be refused."
+                    : ", so its requests with images go to Heavy."}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Fault>{fault}</Fault>
+      <div className="mt-3 flex gap-1">
+        <Button onClick={choose} size="sm" variant="secondary">
+          {chosen ? "Choose another" : "Choose a model to describe images"}
+        </Button>
+        {chosen && (
+          <Button
+            disabled={working}
+            onClick={() => run(() => change("images", "PUT", { describe_with: null }))}
+            size="sm"
+            variant="ghost"
+          >
+            Stop describing
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -184,6 +262,13 @@ function ModelRow({
       <div className="mr-auto min-w-0 flex-1 basis-52">
         <p className="py-1 [overflow-wrap:anywhere]">
           {name} <span className="text-muted-foreground text-sm">{provider}</span>
+          {model.images && (
+            <ImageIcon
+              aria-label="Can see images"
+              className="ml-2 inline size-4 text-muted-foreground"
+              role="img"
+            />
+          )}
         </p>
         <Condition model={model} />
         <div aria-live="polite" className="text-sm">
@@ -246,13 +331,15 @@ function AddModel({
   state,
   change,
   done,
-}: PageProps & { group: Group | undefined; done: () => void }) {
+  describer = false,
+}: PageProps & { group: Group | undefined; done: () => void; describer?: boolean }) {
   const ready = state.providers.filter((provider) => provider.ready);
   const [provider, setProvider] = useState(ready[0]?.name ?? "");
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   const [free, setFree] = useState(false);
-  const [list, setList] = useState<{ id: string; free: boolean }[] | null>(null);
+  const [seeing, setSeeing] = useState(describer);
+  const [list, setList] = useState<Listed[] | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const { working, fault, run } = useAction();
 
@@ -261,7 +348,7 @@ function AddModel({
     let live = true;
     setList(null);
     setTrouble(null);
-    call<{ models: { id: string; free: boolean }[] }>(`providers/${provider}/models`).then(
+    call<{ models: Listed[] }>(`providers/${provider}/models`).then(
       ({ models }) => live && setList(models),
       (error: Error) => {
         if (!live) return;
@@ -278,15 +365,17 @@ function AddModel({
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return (list ?? [])
       .filter((model) => !free || model.free)
+      .filter((model) => !seeing || model.images)
       .filter((model) => words.every((word) => model.id.toLowerCase().includes(word)))
       .slice(0, 100);
-  }, [list, search, free]);
+  }, [list, search, free, seeing]);
   const typed = search.trim();
   const exact = list?.some((model) => model.id === typed);
   const follows = state.providers.find((p) => p.name === provider)?.format === "anthropic";
 
   const add = async (model: string) => {
     const added = await run(() => {
+      if (describer) return change("images", "PUT", { describe_with: `${provider}/${model}` });
       const title = group ? group.name : slug(name);
       if (!title) throw new Error("Give the group a name with English letters or numbers.");
       if (!group && state.groups.some((other) => other.name === title)) {
@@ -302,11 +391,17 @@ function AddModel({
     <>
       <DialogHeader className="text-left">
         <DialogTitle className="text-xl tracking-tight">
-          {group ? `Add a model to ${title(group.name)}` : "New group"}
+          {describer
+            ? "A model to describe images"
+            : group
+              ? `Add a model to ${title(group.name)}`
+              : "New group"}
         </DialogTitle>
         <DialogDescription>
           {ready.length
-            ? group
+            ? describer
+              ? "Small, fast models that can see work well. Free ones are fine."
+              : group
               ? "It joins the end of the list."
               : "Name it, then pick its first model. You can add more afterwards."
             : "Connect a provider first."}
@@ -314,7 +409,7 @@ function AddModel({
       </DialogHeader>
       {ready.length > 0 && (
         <div className="grid min-w-0 gap-4">
-          {!group && (
+          {!group && !describer && (
             <Field id="group" label="Name">
               <Input
                 id="group"
@@ -351,7 +446,7 @@ function AddModel({
                   No model matches.
                 </CommandEmpty>
               )}
-              {group?.name === "heavy" && follows && !typed && (
+              {group?.name === "heavy" && follows && !typed && !describer && (
                 <CommandItem disabled={working} onSelect={() => add("*")} value="*">
                   Whatever your agent asks for
                 </CommandItem>
@@ -364,7 +459,18 @@ function AddModel({
                   value={model.id}
                 >
                   <span className="[overflow-wrap:anywhere]">{model.id}</span>
-                  {model.free && <span className="ml-auto text-muted-foreground">Free</span>}
+                  {model.images && (
+                    <ImageIcon
+                      aria-label="Can see images"
+                      className="ml-auto size-4 text-muted-foreground"
+                      role="img"
+                    />
+                  )}
+                  {model.free && (
+                    <span className={model.images ? "text-muted-foreground" : "ml-auto text-muted-foreground"}>
+                      Free
+                    </span>
+                  )}
                 </CommandItem>
               ))}
               {typed && !/\s/.test(typed) && !exact && list !== null && (
@@ -383,6 +489,17 @@ function AddModel({
                 type="checkbox"
               />
               Show only free models
+            </label>
+          )}
+          {list?.some((model) => model.images) && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                checked={seeing}
+                className="size-4 accent-(--primary)"
+                onChange={(event) => setSeeing(event.target.checked)}
+                type="checkbox"
+              />
+              Show only models that can see images
             </label>
           )}
           <Fault>{fault ?? trouble}</Fault>
