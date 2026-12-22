@@ -110,7 +110,10 @@ export function Requests({ state }: { state: State }) {
                   {row.status === 200 ? (
                     <>
                       {(row.input + row.cache_write + row.cache_read).toLocaleString()} tokens in,{" "}
-                      {row.output.toLocaleString()} out, {row.seconds.toFixed(1)} seconds
+                      {row.output.toLocaleString()} out
+                      {row.thinking ? ` (${row.thinking.toLocaleString()} thinking)` : ""},{" "}
+                      {row.seconds.toFixed(1)} seconds
+                      {row.first === null ? "" : `, first words after ${row.first.toFixed(1)} s`}
                       {row.complete ? "" : ", cut short"}
                     </>
                   ) : (

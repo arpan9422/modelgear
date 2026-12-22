@@ -38,8 +38,10 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
     db.executescript(SCHEMA)
-    if "provider" not in {row["name"] for row in db.execute("PRAGMA table_info(requests)")}:
-        db.execute("ALTER TABLE requests ADD COLUMN provider TEXT")
+    have = {row["name"] for row in db.execute("PRAGMA table_info(requests)")}
+    for name, kind in (("provider", "TEXT"), ("first", "REAL"), ("thinking", "INTEGER")):
+        if name not in have:
+            db.execute(f"ALTER TABLE requests ADD COLUMN {name} {kind}")
     return db
 
 

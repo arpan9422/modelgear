@@ -204,6 +204,12 @@ class Images(Strict):
         return value
 
 
+class Logs(Strict):
+    # Show what was asked and answered on the Overview page and in the terminal. Kept in memory
+    # only, never written to disk.
+    text: bool = False
+
+
 Name = Annotated[str, Field(pattern=NAME)]
 
 
@@ -221,6 +227,7 @@ class Config(Strict):
     chat: Chat = Chat()
     helpers: dict[Name, HelperSettings] = {}
     images: Images = Images()
+    logs: Logs = Logs()
 
     @model_validator(mode="before")
     @classmethod

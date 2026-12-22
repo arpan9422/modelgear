@@ -14,6 +14,6 @@ Use **Report a vulnerability** on the repository's Security tab. Do not open a p
 - Tasks are classified on this computer. modelgear downloads the classifier's language model, from Hugging Face, and refuses a file whose checksum differs. When OpenRouter is connected, it also reads OpenRouter's public model list, without a key, to learn which models can see images.
 - Image descriptions are kept in memory only, by a hash of the image, and never written to disk.
 - Helpers such as Antigravity run as their own official program, in the project folder. The task reaches them on standard input, never through a shell, and Claude or modelgear tokens are removed from their environment. Unless the user allows edits, they run with deny rules for file changes, commands and downloads. Commands run only if the user also allows them, and then inside Antigravity's own sandbox and checks. modelgear never reads their sign-in.
-- Provider keys are kept in the system keychain. Keys, tokens and prompts are never logged. The examples you write for task groups are saved in the settings file.
+- Provider keys are kept in the system keychain. Keys and tokens are never logged. Prompts and replies are shown and printed only if the user turns that on, and are kept in memory only. The examples you write for task groups are saved in the settings file.
 
 It does not protect against other programs running under your own user account: they can read your files, including the local token.

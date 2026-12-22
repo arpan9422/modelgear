@@ -16,6 +16,7 @@ import {
   tone,
   type Tried,
 } from "./api";
+import { Live } from "./live";
 import { Fault, Heading, TryIt, useAction } from "./parts";
 
 export function Overview({ state, change }: PageProps) {
@@ -52,6 +53,8 @@ export function Overview({ state, change }: PageProps) {
           </a>
         </p>
       )}
+
+      <Live change={change} state={state} />
 
       <TryIt onResult={setTried} />
 

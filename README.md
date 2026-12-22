@@ -53,6 +53,18 @@ Agents send screenshots, for example of a page they are building. Many open mode
 - If describing fails, the request still goes, with a note in the image's place saying so. The Requests page shows how many images were described, and by which model.
 - A description loses detail. When the exact look matters, a model that can see does better, so put one in the group if you can.
 
+## Watching it work
+
+The Overview page shows modelgear in the middle and your providers around it. While a request runs, the provider answering it lights up in its group's colour, with the model's name, what it is doing (waiting, thinking, writing, calling a tool), the seconds so far and the tokens it has written. Below are the details of the current or last request: time, time to the first words, tokens in and out (cached and thinking ones too), speed, cost, why it went there, and any model that failed first.
+
+The terminal shows the same for every request:
+
+```
+16:51:06 #8 main -> heavy: groq/openai/gpt-oss-120b  ok in 5.7 s, first words after 1.2 s
+         tokens: 97 in, 3,000 out (345 thinking), 674 tokens/s
+         why: new task: complex work, looks hard
+```
+
 ## How it chooses
 
 | Request | Goes to |
@@ -150,7 +162,7 @@ The page saves its changes to `~/.modelgear/config.yaml`, and keeps your last ha
 ## Before you use it
 
 - **API keys, plus plans whose owner allows it.** modelgear does not accept Claude Pro or Max logins. If you use a Claude subscription today, requests through modelgear are billed to your API account instead, which may cost you more. Antigravity is used only as a helper, as its terms allow.
-- Prompts and replies are never saved or logged. Token counts, models and reasons are, in `~/.modelgear/modelgear.db`.
+- Prompts and replies are never saved. Token counts, timings, models and reasons are, in `~/.modelgear/modelgear.db`. If you tick **Show what was asked and answered** on the Overview page, the last 30 prompts and replies are kept in memory and printed in the terminal, and are gone when modelgear stops.
 - Your provider keys stay in the system keychain. Your agents only see a local token.
 - Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it. Images also go to the model you chose to describe them. A helper sends the files it reads to its own company.
 - Anthropic does not support routing Claude Code to non-Claude models.

@@ -243,12 +243,16 @@ def _usage(raw: object) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     details = raw.get("prompt_tokens_details") or {}
     cached = details.get("cached_tokens") or raw.get("prompt_cache_hit_tokens") or 0
-    return {
+    usage = {
         "input_tokens": max((raw.get("prompt_tokens") or 0) - cached, 0),
         "cache_creation_input_tokens": 0,
         "cache_read_input_tokens": cached,
         "output_tokens": raw.get("completion_tokens") or 0,
     }
+    reasoning = (raw.get("completion_tokens_details") or {}).get("reasoning_tokens")
+    if isinstance(reasoning, int) and reasoning:
+        usage["output_tokens_details"] = {"thinking_tokens": reasoning}
+    return usage
 
 
 def _said(content: object) -> str:

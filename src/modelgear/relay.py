@@ -10,6 +10,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import anyio
@@ -21,6 +22,9 @@ from modelgear.config import Target
 from modelgear.health import UNREACHABLE, Health
 from modelgear.security import error_response
 from modelgear.usage import Usage, UsageTap
+
+if TYPE_CHECKING:
+    from modelgear.live import Flight
 
 log = logging.getLogger("modelgear")
 
@@ -118,9 +122,14 @@ class Relay(Response):
         done: Callable[[Record], None],
         health: Health | None = None,
         describe: Callable[[Attempt, list[Failure]], dict[str, str]] | None = None,
+        flight: Flight | None = None,
+        keep_text: bool = False,
     ) -> None:
-        """`describe` adds headers about the routing, for agents that show it."""
+        """`describe` adds headers about the routing, for agents that show it. `flight` follows
+        the request for the live view, which then also writes its log line."""
         self.client = client
+        self.flight = flight
+        self.keep_text = keep_text
         self.attempts = attempts
         self.done = done
         self.health = health or Health()
@@ -150,6 +159,8 @@ class Relay(Response):
             rest = self.attempts[i + 1 :]
             if attempt.target.provider in unreachable:
                 continue
+            if self.flight:
+                self.flight.trying(attempt.group, attempt.target)
             if attempt.prepare:
                 attempt = await attempt.prepare()
             assert attempt.request is not None  # noqa: S101 - written by prepare above
@@ -162,6 +173,8 @@ class Relay(Response):
                 message = f"The provider at {host} {what} ({type(error).__name__})"
                 failures.append(Failure(attempt, 504 if timeout else UNREACHABLE, message))
                 self.health.failed(attempt.target, UNREACHABLE)
+                if self.flight:
+                    self.flight.failed(attempt.target, UNREACHABLE)
                 unreachable.add(attempt.target.provider)
                 upstream = None
                 continue
@@ -169,6 +182,8 @@ class Relay(Response):
             if status < 400:
                 break
             self.health.failed(attempt.target, status, upstream.headers.get("retry-after"))
+            if self.flight:
+                self.flight.failed(attempt.target, status)
             rest = [a for a in rest if a.target.provider not in unreachable]
             if not rest or (attempt.group == "heavy" and status in OUR_FAULT):
                 break
@@ -211,7 +226,9 @@ class Relay(Response):
         live = attempt.stream() if translated and streaming and ok else None
         # The tap reads plain text only. We ask for uncompressed replies; some hosts ignore that.
         readable = translated or upstream.headers.get("content-encoding", "identity") == "identity"
-        tap = UsageTap(streaming and ok if translated else streaming)
+        tap = UsageTap(streaming and ok if translated else streaming, keep_text=self.keep_text)
+        if self.flight:
+            self.flight.tap = tap
         status = upstream.status_code
         tail = b"\n\n"
         try:
@@ -291,6 +308,8 @@ class Relay(Response):
             self.done(record)
         except Exception as error:  # bookkeeping must never break a reply
             log.warning("could not record a request: %s", type(error).__name__)
+        if self.flight:
+            return  # the live view writes a fuller line
         u = record.usage
         log.info(
             "%s status=%d model=%s in=%d cache_write=%d cache_read=%d out=%d %.1fs%s",

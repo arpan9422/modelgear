@@ -22,6 +22,7 @@ from modelgear.config import AS_ASKED, Config, Provider, Target, home
 from modelgear.control import Control, control_routes
 from modelgear.health import Health
 from modelgear.images import MAX_TOKENS, PROMPT, Describer, Sight, Unseen
+from modelgear.live import Flight, Live, asked, log_lines
 from modelgear.message import Body
 from modelgear.relay import REQUEST_DROP, Attempt, Failure, Record, Relay, clean_headers
 from modelgear.router import Decision, Router
@@ -70,7 +71,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     health = Health()
     match = TaskMatcher(classify)
     match.configure(config.tasks)
-    sight, describer = Sight(), Describer()
+    sight, describer, live = Sight(), Describer(), Live()
     router = Router(config, store, classify=classify, match=match, health=health, sight=sight)
     notes, origins = translate.Notes(), Origins()
 
@@ -102,6 +103,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     app.state.max_body = MAX_BODY
     app.state.router = router
     app.state.health = health
+    app.state.live = live
 
     def apply(new: Config) -> None:
         """Use changed settings from the next request on. Replies under way are not touched."""
@@ -279,7 +281,26 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         describe = None
         if decision and "x-modelgear-kind" in request.headers:
             describe = partial(about, decision)
-        return Relay(app.state.client, attempts, partial(finished, decision), health, describe)
+        text = router.config.logs.text
+        flight = live.start(
+            Flight(
+                decision.id if decision else store.new_id(),
+                decision.kind if decision else None,
+                decision.tier if decision else "heavy",
+                decision.reason if decision else "not routed",
+                body.model if body else "",
+                prompt=asked(body.data) if text and body else "",
+            )
+        )
+        return Relay(
+            app.state.client,
+            attempts,
+            partial(finished, decision, flight),
+            health,
+            describe,
+            flight=flight,
+            keep_text=text,
+        )
 
     def other_path(request: Request, raw: bytes, body: Body | None, target: Target) -> Response:
         """Counting tokens and listing models, which belong to the main heavy model."""
@@ -330,14 +351,19 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         decision.reason = why
         return shown
 
-    def finished(decision: Decision | None, record: Record) -> None:
+    def finished(decision: Decision | None, flight: Flight, record: Record) -> None:
         app.state.records.append(record)
         if record.target:
             origins.note(record.target.provider, record.signatures)
+        if decision is not None:
+            router.finished(decision, record)  # before settle: it compares the two groups
+            settle(decision, record.group, record.target, record.failures, record.note)
+        live.end(flight, record)
+        if decision is not None:
+            flight.reason, flight.note = decision.reason, ""  # the note is in the reason now
+        log.info("%s", "\n         ".join(log_lines(flight, router.config.logs.text)))
         if decision is None:
             return
-        router.finished(decision, record)
-        settle(decision, record.group, record.target, record.failures, record.note)
         store.save_request(
             {
                 "id": decision.id,
@@ -360,9 +386,10 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                 "cache_write": record.usage.cache_write,
                 "cache_read": record.usage.cache_read,
                 "output": record.usage.output,
+                "thinking": record.usage.thinking,
+                "first": flight.first,
             }
         )
-        log.info("#%d %s: %s", decision.id, decision.tier, decision.reason)
 
     app.add_api_route("/v1/messages", forward, methods=["POST"], response_model=None)
     app.add_api_route("/v1/messages/count_tokens", forward, methods=["POST"], response_model=None)

@@ -70,7 +70,7 @@ def test_logs_contain_no_secrets_or_prompts(stack, caplog):
     stack.client.post("/v1/messages?beta=true", json=BODY)
     httpx.post(f"{stack.url}/v1/messages", json=BODY, headers={"x-api-key": "bad-secret"})
     own = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("modelgear"))
-    assert "status=200" in own
+    assert "ok in" in own
     for secret in (KEY, TOKEN, "bad-secret", "private prompt"):
         assert secret not in own
 

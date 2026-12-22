@@ -87,6 +87,7 @@ export type State = {
   claudeCode: boolean;
   helpers: Helper[];
   images: { describeWith: string | null; ready: boolean };
+  logs: { text: boolean };
   folder: string;
   config: string;
 };
@@ -105,7 +106,40 @@ export type RequestRow = {
   cache_write: number;
   cache_read: number;
   output: number;
+  thinking: number | null;
+  first: number | null;
 };
+
+/** A request as the live view sees it: while it runs, and for a while after. */
+export type LiveRequest = {
+  id: number;
+  at: number;
+  kind: string | null;
+  tier: Tier;
+  chosen: Tier;
+  reason: string;
+  requested: string;
+  provider: string;
+  model: string;
+  tried: { model: string; status: number }[];
+  phase: "waiting" | "thinking" | "writing" | "tool" | "done" | "failed";
+  tool: string;
+  status: number | null;
+  seconds: number | null;
+  first: number | null;
+  complete: boolean;
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  thinking: number;
+  estimated: boolean;
+  cost: number | null;
+  prompt: string;
+  reply: string;
+};
+
+export type LiveView = { running: LiveRequest[]; finished: LiveRequest[] };
 
 export type Total = {
   tier: Tier;

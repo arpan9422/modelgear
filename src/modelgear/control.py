@@ -125,6 +125,10 @@ class ImageChange(BaseModel):
     describe_with: str | None = None
 
 
+class LogChange(BaseModel):
+    text: bool
+
+
 class Switch(BaseModel):
     enabled: bool
 
@@ -234,6 +238,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "classifier": getattr(control.classify, "status", "words"),
             "claudeCode": claude_code.state_path().exists(),
             "helpers": helpers(config),
+            "logs": {"text": config.logs.text},
             "images": {
                 "describeWith": config.images.describe_with,
                 "ready": bool(config.images.describe_with)
@@ -271,6 +276,15 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 }
             )
         return found
+
+    @routes.get("/live")
+    async def live(request: Request) -> dict:
+        """Requests running now, and the last few. Async, so it reads them between events."""
+        return request.app.state.live.view(control.config.logs.text)
+
+    @routes.put("/logs", response_model=None)
+    async def set_logs(data: LogChange) -> Response:
+        return change(lambda: control.change(logs={"text": data.text}))
 
     @routes.put("/images", response_model=None)
     async def set_images(data: ImageChange) -> Response:
