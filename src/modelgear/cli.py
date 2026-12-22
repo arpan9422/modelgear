@@ -212,8 +212,15 @@ def attach(
         typer.echo(f"Note: {line}")
     if not yes:
         typer.confirm("Continue?", abort=True)
-    claude_code.attach(url, token)
+    notes = claude_code.attach(url, token)
     typer.echo("Connected. Restart Claude Code to use it. To undo: modelgear detach claude-code")
+    for note in notes:
+        typer.echo(f"Note: {note}")
+    for helper in claude_code.found_helpers():
+        typer.echo(
+            f"{helper.label} is installed: type /{helper.name} <task> in Claude Code to hand it "
+            f"a task. It uses your own {helper.label} plan."
+        )
     if not running(config):
         typer.echo("modelgear is not running yet. Start it with: modelgear start")
 
@@ -225,7 +232,10 @@ def detach(agent: Agent) -> None:
     path, kept = claude_code.detach()
     typer.echo(f"Disconnected. Restart Claude Code to finish. Restored {path}")
     for name in kept:
-        typer.echo(f"Note: you changed {name} after attaching, so it was left as it is.")
+        if name.startswith("the "):
+            typer.echo(f"Note: could not remove {name}.")
+        else:
+            typer.echo(f"Note: you changed {name} after attaching, so it was left as it is.")
 
 
 @app.command()
@@ -284,6 +294,14 @@ def keys_remove(provider: str) -> None:
     """Delete a key from the system keychain."""
     removed = delete_key(provider)
     typer.echo("Removed." if removed else f"No saved key for {provider}.")
+
+
+@app.command(hidden=True)
+def mcp() -> None:
+    """The tool server Claude Code starts by itself, for helpers. Not for running by hand."""
+    from modelgear.mcp import main
+
+    main()
 
 
 @app.command()

@@ -46,6 +46,30 @@ export type GroupModel = {
   resting: { status: number; seconds: number } | null;
 };
 
+export type HelperRun = {
+  at: number;
+  edits: number;
+  status: "done" | "failed" | "timeout" | "cancelled";
+  seconds: number | null;
+  tokens: number | null;
+};
+
+/** Another company's own agent that Claude Code can hand a whole task to. */
+export type Helper = {
+  name: string;
+  label: string;
+  company: string;
+  program: string;
+  installed: boolean;
+  connected: boolean;
+  install: string;
+  rules: string;
+  edits: boolean;
+  minutes: number;
+  runs: number;
+  last: HelperRun | null;
+};
+
 export type Group = { name: string; use: "order" | "turns"; models: GroupModel[] };
 export type Task = { name: string; examples: string[]; group: string };
 
@@ -58,6 +82,7 @@ export type State = {
   routing: boolean;
   classifier: "loading" | "trained" | "words";
   claudeCode: boolean;
+  helpers: Helper[];
   folder: string;
   config: string;
 };

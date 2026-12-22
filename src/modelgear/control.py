@@ -20,6 +20,7 @@ from modelgear.config import (
     Config,
     ConfigError,
     Group,
+    HelperSettings,
     Provider,
     Target,
     TaskGroup,
@@ -27,11 +28,12 @@ from modelgear.config import (
     save_config,
 )
 from modelgear.health import Health
+from modelgear.helpers import HELPERS
 from modelgear.integrations import claude_code
 from modelgear.keys import delete_key, find_key, save_key
 from modelgear.router import Router
 from modelgear.security import error_response
-from modelgear.store import recent, totals
+from modelgear.store import helper_runs, recent, totals
 from modelgear.tasks import TaskMatcher
 
 # Model lists also hold models that cannot chat.
@@ -110,6 +112,11 @@ class NewGroup(BaseModel):
 class NewTask(BaseModel):
     examples: list[str] = Field(min_length=1, max_length=40)
     group: str
+
+
+class HelperChange(BaseModel):
+    edits: bool | None = None
+    minutes: int | None = Field(None, ge=1, le=240)
 
 
 class Switch(BaseModel):
@@ -218,9 +225,47 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "routing": config.routing.enabled,
             "classifier": getattr(control.classify, "status", "words"),
             "claudeCode": claude_code.state_path().exists(),
+            "helpers": helpers(config),
             "folder": str(home() / "workspace"),
             "config": str(home() / "config.yaml"),
         }
+
+    def helpers(config: Config) -> list[dict]:
+        try:
+            attached = claude_code.read_state() or {}
+        except ConfigError:
+            attached = {}
+        runs = helper_runs(home() / "modelgear.db", limit=200)
+        found = []
+        for name, helper in HELPERS.items():
+            settings = config.helpers.get(name) or HelperSettings()
+            mine = [run for run in runs if run["helper"] == name]
+            found.append(
+                {
+                    "name": name,
+                    "label": helper.label,
+                    "company": helper.company,
+                    "program": helper.program,
+                    "installed": helper.find() is not None,
+                    "connected": bool(attached.get("server")),
+                    "install": helper.install,
+                    "rules": helper.rules,
+                    "edits": settings.edits,
+                    "minutes": settings.minutes,
+                    "runs": len(mine),
+                    "last": mine[0] if mine else None,
+                }
+            )
+        return found
+
+    @routes.put("/helpers/{name}", response_model=None)
+    async def set_helper(name: Named, data: HelperChange) -> Response:
+        if name not in HELPERS:
+            return error_response(404, "not_found_error", f"There is no helper called {name}.")
+        current = (control.config.helpers.get(name) or HelperSettings()).model_dump()
+        new = {**current, **data.model_dump(exclude_none=True)}
+        everything = {k: v.model_dump() for k, v in control.config.helpers.items()}
+        return change(lambda: control.change(helpers={**everything, name: new}))
 
     @routes.post("/providers", response_model=None)
     async def add_provider(data: NewProvider) -> Response:

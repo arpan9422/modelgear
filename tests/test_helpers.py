@@ -1,0 +1,323 @@
+"""Handing tasks to helpers such as Antigravity, with a stand-in for its command-line tool."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from modelgear import helpers, mcp
+from modelgear.config import Config, HelperSettings, home, load_config, save_config
+from modelgear.helpers import ANTIGRAVITY, Job
+from modelgear.integrations import claude_code as cc
+from modelgear.store import helper_runs
+
+FAKE = Path(__file__).with_name("fake_agy.py")
+TRICKY = 'say "hi" & del notes.txt\n--dangerously-skip-permissions $(touch pwned) `x` /model'
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    """Runs tests/fake_agy.py where agy would run, and logs what it was given."""
+    log = tmp_path / "agy.json"
+    monkeypatch.setenv("FAKE_AGY_LOG", str(log))
+    monkeypatch.setenv("FAKE_AGY_CHILD", str(tmp_path / "child.pid"))
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "user"))
+    real = Job.command
+    monkeypatch.setattr(Job, "command", lambda self: [sys.executable, str(FAKE), *real(self)[1:]])
+    monkeypatch.setattr(helpers.Helper, "find", lambda self: "agy")
+    (tmp_path / "project").mkdir()
+
+    def given() -> dict:
+        return json.loads(log.read_text("utf-8"))
+
+    return given
+
+
+def job(tmp_path, task="Look around", *, edits=False, minutes=1.0, progress=None) -> Job:
+    return Job(
+        ANTIGRAVITY,
+        "agy",
+        task,
+        tmp_path / "project",
+        edits=edits,
+        minutes=minutes,
+        progress=progress,
+    )
+
+
+def test_the_task_arrives_unchanged_and_runs_nothing(tmp_path, fake):
+    outcome = job(tmp_path, TRICKY).run()
+    assert outcome.status == "done" and outcome.text == f"Did: {TRICKY}"
+    assert outcome.tokens == 1234
+    seen = fake()
+    assert json.loads(seen["stdin"]) == {"event": "user", "message": {"content": TRICKY}}
+    assert not any(TRICKY in arg or "pwned" in arg for arg in seen["argv"])
+    assert "--dangerously-skip-permissions" not in seen["argv"]
+    assert "--disable-slash-commands" in seen["argv"]
+    assert not (tmp_path / "project" / "pwned").exists()
+
+
+def test_a_read_only_run_denies_changes_and_keeps_the_users_own_rules(tmp_path, fake):
+    rules = tmp_path / "user" / ".gemini" / "antigravity-cli" / "settings.json"
+    rules.parent.mkdir(parents=True)
+    rules.write_text(
+        json.dumps({"permissions": {"deny": ["read_file(~/.ssh)"], "allow": ["command(git)"]}})
+    )
+    job(tmp_path).run()
+    argv = fake()["argv"]
+    settings = json.loads(argv[argv.index("--settings") + 1])["permissions"]
+    assert settings["deny"][0] == "read_file(~/.ssh)"
+    assert set(helpers.READ_ONLY) <= set(settings["deny"])
+    assert settings["allow"] == ["command(git)"]  # deny still wins over it
+    assert argv[argv.index("--mode") + 1] == "accept-edits"
+
+
+def test_an_editing_run_uses_the_users_rules_as_they_are(tmp_path, fake):
+    job(tmp_path, edits=True).run()
+    argv = fake()["argv"]
+    assert "--settings" not in argv and argv[argv.index("--mode") + 1] == "accept-edits"
+
+
+def test_claude_and_modelgear_secrets_are_not_passed_on(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "mg-local")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:8787")
+    job(tmp_path).run()
+    names = fake()["env"]
+    assert not [n for n in names if n.startswith(("ANTHROPIC_", "MODELGEAR_"))]
+    assert "PATH" in names or "Path" in names
+
+
+def test_progress_names_what_it_is_doing(tmp_path, fake):
+    said = []
+    job(tmp_path, progress=said.append).run()
+    assert said == ["Antigravity is using view_file", "Antigravity is writing its answer"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "status", "words"),
+    [
+        ("noauth", "failed", "not signed in"),
+        ("error", "failed", "quota exhausted"),
+        ("denied", "done", "Did: "),
+    ],
+)
+def test_problems_are_explained(tmp_path, fake, monkeypatch, mode, status, words):
+    monkeypatch.setenv("FAKE_AGY_MODE", mode)
+    outcome = job(tmp_path).run()
+    assert outcome.status == status and words in outcome.text
+    if mode == "denied":
+        assert outcome.notices and "write_to_file" in outcome.notices[0]
+
+
+def alive(pid: int) -> bool:
+    if os.name == "nt":
+        found = subprocess.run(  # noqa: S603 - fixed program
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return str(pid) in found.stdout
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def wait_for_child(tmp_path) -> int:
+    path = tmp_path / "child.pid"
+    deadline = time.monotonic() + 20
+    while not path.exists() or not path.read_text():
+        assert time.monotonic() < deadline, "the stand-in never started its child"
+        time.sleep(0.05)
+    return int(path.read_text())
+
+
+def test_a_slow_helper_is_stopped_with_everything_it_started(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "slow")
+    started = time.monotonic()
+    outcome = job(tmp_path, minutes=0.05).run()
+    assert outcome.status == "timeout"
+    assert time.monotonic() - started < 30
+    child = wait_for_child(tmp_path)
+    time.sleep(0.5)
+    assert not alive(child)
+
+
+def test_cancel_stops_it(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "slow")
+    running = job(tmp_path)
+    threading.Thread(
+        target=lambda: (wait_for_child(tmp_path), running.cancel()), daemon=True
+    ).start()
+    outcome = running.run()
+    assert outcome.status == "cancelled"
+    time.sleep(0.5)
+    assert not alive(wait_for_child(tmp_path))
+
+
+class Out(io.BytesIO):
+    def messages(self) -> list[dict]:
+        return [json.loads(line) for line in self.getvalue().splitlines()]
+
+
+def server(tmp_path) -> tuple[mcp.Server, Out]:
+    out = Out()
+    return mcp.Server(out, folder=tmp_path / "project"), out
+
+
+def finish(srv: mcp.Server) -> None:
+    for thread in srv._threads:
+        thread.join(30)
+
+
+def call(id, task="Look around", **more) -> dict:
+    arguments = {"task": task, **more}
+    return {
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "tools/call",
+        "params": {
+            "name": "antigravity",
+            "arguments": arguments,
+            "_meta": {"progressToken": f"p{id}"},
+        },
+    }
+
+
+def test_claude_code_can_list_and_call_the_helper(tmp_path, fake):
+    srv, out = server(tmp_path)
+    srv.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}},
+        }
+    )
+    srv.handle({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    srv.handle(call(3, TRICKY))
+    finish(srv)
+    hello, listed, *rest = out.messages()
+    assert hello["result"]["protocolVersion"] == "2025-06-18"
+    tool = listed["result"]["tools"][0]
+    assert tool["name"] == "antigravity" and "only read" in tool["description"]
+    progress = [m for m in rest if m.get("method") == "notifications/progress"]
+    assert progress and all(m["params"]["progressToken"] == "p3" for m in progress)
+    result = next(m for m in rest if m.get("id") == 3)["result"]
+    assert not result["isError"]
+    text = result["content"][0]["text"]
+    assert text.startswith(f"Did: {TRICKY}") and "1,234 tokens" in text
+    runs = helper_runs(home() / "modelgear.db")
+    assert [(r["helper"], r["status"], r["tokens"]) for r in runs] == [
+        ("antigravity", "done", 1234)
+    ]
+    stored = (home() / "modelgear.db").read_bytes()
+    assert b"pwned" not in stored  # the task itself is never saved
+
+
+def test_editing_needs_the_users_say_so(tmp_path, fake):
+    srv, out = server(tmp_path)
+    srv.handle(call(1, can_edit=True))
+    finish(srv)
+    result = out.messages()[-1]["result"]
+    assert result["isError"] and "turned off" in result["content"][0]["text"]
+    save_config(Config(helpers={"antigravity": HelperSettings(edits=True)}))
+    assert load_config().helpers["antigravity"].edits
+    srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    srv.handle(call(3, can_edit=True))
+    finish(srv)
+    listed = next(m for m in out.messages() if m.get("id") == 2)
+    assert "With can_edit" in listed["result"]["tools"][0]["description"]
+    assert not next(m for m in out.messages() if m.get("id") == 3)["result"]["isError"]
+    assert fake()["argv"].count("--settings") == 0
+
+
+def test_one_task_at_a_time_and_cancel_sends_no_answer(tmp_path, fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_MODE", "slow")
+    srv, out = server(tmp_path)
+    srv.handle(call(1))
+    wait_for_child(tmp_path)
+    srv.handle(call(2))
+    srv.handle({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}})
+    finish(srv)
+    replies = {m["id"]: m for m in out.messages() if "id" in m}
+    assert 1 not in replies
+    assert "already working" in replies[2]["result"]["content"][0]["text"]
+    assert [r["status"] for r in helper_runs(home() / "modelgear.db")] == ["cancelled"]
+
+
+def test_unknown_requests_get_an_error(tmp_path, fake):
+    srv, out = server(tmp_path)
+    srv.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
+    srv.handle({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    srv.serve([b"not json\n"])
+    first, second, third = out.messages()
+    assert first["error"]["code"] == -32601 and second["result"] == {}
+    assert third["error"]["code"] == -32700
+
+
+def test_no_tools_when_no_helper_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(helpers.Helper, "find", lambda self: None)
+    srv, out = server(tmp_path)
+    srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert out.messages()[0]["result"]["tools"] == []
+
+
+class FakeClaude:
+    """Records `claude mcp` commands instead of changing anything."""
+
+    def __init__(self, existing: bool = False) -> None:
+        self.calls: list[tuple] = []
+        self.existing = existing
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        code = 0 if args[:2] != ("mcp", "get") or self.existing else 1
+        return subprocess.CompletedProcess(args, code, "", "")
+
+
+def test_attach_adds_the_tool_server_and_command_and_detach_removes_them(monkeypatch):
+    fake_claude = FakeClaude()
+    monkeypatch.setattr(cc, "found_helpers", lambda: [ANTIGRAVITY])
+    monkeypatch.setattr(cc, "claude", fake_claude)
+    assert any("tool server" in line for line in cc.changes("http://x", "mg-t"))
+    assert cc.attach("http://x", "mg-t") == []
+    command = cc.command_path("antigravity").read_text("utf-8")
+    assert "allowed-tools: mcp__modelgear__antigravity" in command and "$ARGUMENTS" in command
+    added = fake_claude.calls[-1]
+    assert added[:5] == ("mcp", "add-json", "--scope", "user", "modelgear")
+    assert json.loads(added[5]) == cc.server_spec()
+    assert cc.server_spec()["args"] == ["-m", "modelgear", "mcp"]
+    assert not any("tool server" in line for line in cc.changes("http://x", "mg-t"))
+    cc.attach("http://x", "mg-t")  # again: nothing is added twice
+    assert sum(c[1] == "add-json" for c in fake_claude.calls) == 1
+    _, kept = cc.detach()
+    assert kept == [] and fake_claude.calls[-1] == ("mcp", "remove", "--scope", "user", "modelgear")
+    assert not cc.command_path("antigravity").exists()
+
+
+def test_a_tool_server_the_user_already_has_is_left_alone(monkeypatch):
+    fake_claude = FakeClaude(existing=True)
+    monkeypatch.setattr(cc, "found_helpers", lambda: [ANTIGRAVITY])
+    monkeypatch.setattr(cc, "claude", fake_claude)
+    notes = cc.attach("http://x", "mg-t")
+    assert notes and "already has" in notes[0]
+    cc.detach()
+    assert not any(c[1] in ("add-json", "remove") for c in fake_claude.calls)
+
+
+def test_messages_in_the_systems_own_encoding_are_read():
+    assert helpers.decode("tool \u2014 denied".encode()) == "tool \u2014 denied"
+    assert "\ufffd" not in helpers.decode("caf\u00e9".encode("cp1252"))

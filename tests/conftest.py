@@ -51,6 +51,8 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
+    # Helpers installed on the developer's computer must not change what attach does.
+    monkeypatch.setattr("modelgear.integrations.claude_code.found_helpers", lambda: [])
     return tmp_path
 
 

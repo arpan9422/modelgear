@@ -364,6 +364,26 @@ def test_groups_and_tasks_can_be_changed():
         assert where(send(net))[0] == "heavy"
 
 
+def test_helper_settings_can_be_changed(monkeypatch):
+    monkeypatch.setattr("modelgear.helpers.Helper.find", lambda self: "agy")
+    groups = {"heavy": ["a/big"], "light": ["a/small"]}
+    with network(groups, classify=Judge(), a=MockProvider()) as net:
+        api = net.client
+        helper = api.get("/ui/api/state").json()["helpers"][0]
+        assert (helper["name"], helper["installed"], helper["edits"]) == (
+            "antigravity",
+            True,
+            False,
+        )
+        assert helper["connected"] is False and helper["last"] is None
+        changed = api.put("/ui/api/helpers/antigravity", json={"edits": True}).json()
+        assert changed["helpers"][0]["edits"] is True
+        api.put("/ui/api/helpers/antigravity", json={"minutes": 40})
+        assert load_config().helpers["antigravity"].model_dump() == {"edits": True, "minutes": 40}
+        assert api.put("/ui/api/helpers/antigravity", json={"minutes": 0}).status_code == 422
+        assert api.put("/ui/api/helpers/nobody", json={"edits": True}).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [

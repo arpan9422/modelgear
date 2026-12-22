@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS requests (
     status INTEGER, refused INTEGER, complete INTEGER, seconds REAL,
     input INTEGER, cache_write INTEGER, cache_read INTEGER, output INTEGER, provider TEXT
 );
+CREATE TABLE IF NOT EXISTS helper_runs (
+    id INTEGER PRIMARY KEY, at REAL NOT NULL, helper TEXT NOT NULL, edits INTEGER NOT NULL,
+    status TEXT NOT NULL, seconds REAL, tokens INTEGER
+);
 """
 
 
@@ -55,6 +59,7 @@ class Store:
             old = time.time() - KEEP_DAYS * 86400
             db.execute("DELETE FROM conversations WHERE updated < ?", (old,))
             db.execute("DELETE FROM requests WHERE at < ?", (old,))
+            db.execute("DELETE FROM helper_runs WHERE at < ?", (old,))
             db.commit()
             for row in db.execute("SELECT id, state FROM conversations"):
                 self.conversations[row["id"]] = json.loads(row["state"])
@@ -126,6 +131,18 @@ def totals(path: Path, since: float) -> list[dict]:
             " FROM requests WHERE at > ? GROUP BY tier, provider, sent ORDER BY requests DESC",
             (since,),
         )
+        return [dict(row) for row in rows]
+    finally:
+        db.close()
+
+
+def helper_runs(path: Path, limit: int = 20) -> list[dict]:
+    """Recent tasks handed to helpers, newest first."""
+    if not path.exists():
+        return []
+    db = connect(path)
+    try:
+        rows = db.execute("SELECT * FROM helper_runs ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(row) for row in rows]
     finally:
         db.close()

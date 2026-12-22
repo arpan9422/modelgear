@@ -95,6 +95,23 @@ uv run modelgear detach claude-code
 
 At first, heavy is whichever Claude model you pick in Claude Code, and light is Claude Haiku 5.5. You can change both on the Models page.
 
+## Helpers: hand a task to Antigravity
+
+If you pay for Google Antigravity, Claude Code can hand it a whole task, which then runs on your Antigravity plan:
+
+```text
+/antigravity find out why the login test fails
+```
+
+Install [Antigravity's command-line tool](https://antigravity.google/docs/cli/) and run `agy` once to sign in. `modelgear attach claude-code` then adds the `/antigravity` command and a small tool server, through `claude mcp`. Claude can also hand Antigravity a task on its own; Claude Code asks you first, unless you typed `/antigravity`.
+
+- **It is a helper, not a model.** Antigravity works on the task with its own models and tools, then sends back its answer. Claude Code still needs a model of its own for the conversation.
+- **Read-only unless you allow edits.** By default it may read the project but not change files or run commands. Turn on file changes under Providers, in Helpers. Even then it runs no commands unless you allowed them in Antigravity's own settings. modelgear never turns on its option to approve everything.
+- **Your login stays with Google.** modelgear starts the official `agy` program and never reads, copies or stores its sign-in. Google's [terms](https://antigravity.google/terms) allow calling Antigravity "as a tool or subagent from another harness", but forbid using its login or models any other way, and suspend accounts that do. So modelgear will never offer Antigravity as a model.
+- It stops a task after 20 minutes, or the time you set, and when Claude Code cancels the call. The Providers page shows when tasks ran and how many tokens they used, never what was asked.
+
+[docs/plan-subscriptions.md](docs/plan-subscriptions.md) covers which other subscriptions may be used, and how.
+
 ## Connect another agent
 
 Any agent that speaks the Anthropic Messages format can use modelgear. Give it the address and local key shown on the Overview page. OpenAI-format agents are not supported yet.
@@ -121,10 +138,10 @@ The page saves its changes to `~/.modelgear/config.yaml`, and keeps your last ha
 
 ## Before you use it
 
-- **API keys only.** modelgear does not accept Claude Pro or Max logins. If you use a subscription today, requests through modelgear are billed to your API account instead, which may cost you more.
+- **API keys, plus plans whose owner allows it.** modelgear does not accept Claude Pro or Max logins. If you use a Claude subscription today, requests through modelgear are billed to your API account instead, which may cost you more. Antigravity is used only as a helper, as its terms allow.
 - Prompts and replies are never saved or logged. Token counts, models and reasons are, in `~/.modelgear/modelgear.db`.
 - Your provider keys stay in the system keychain. Your agents only see a local token.
-- Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it.
+- Your code goes to whichever providers you put in your groups. With backups from several providers, any of them may receive it. A helper sends the files it reads to its own company.
 - Anthropic does not support routing Claude Code to non-Claude models.
 - modelgear is an independent project and is not affiliated with Anthropic.
 

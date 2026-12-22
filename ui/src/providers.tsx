@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { call, type KnownProvider, type PageProps, type Provider, slug, title } from "./api";
+import { Helpers } from "./helpers";
 import { Choose, Fault, Heading, Popup, useAction } from "./parts";
 
 type Form =
@@ -55,6 +56,8 @@ export function Providers({ state, change }: PageProps) {
           </button>
         </li>
       </ul>
+
+      <Helpers change={change} state={state} />
 
       <Popup onClose={() => setForm(null)} open={form !== null}>
         {form && <ProviderForm change={change} done={() => setForm(null)} form={form} />}

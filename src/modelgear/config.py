@@ -169,6 +169,13 @@ class Chat(Strict):
     model: str = "claude-opus-5-5"
 
 
+class HelperSettings(Strict):
+    """A helper is another company's own agent that Claude Code can hand a whole task to."""
+
+    edits: bool = False  # may it change files in the project
+    minutes: int = Field(20, ge=1, le=240)  # stopped after this long
+
+
 Name = Annotated[str, Field(pattern=NAME)]
 
 
@@ -184,6 +191,7 @@ class Config(Strict):
     tasks: dict[Name, TaskGroup] = {}
     routing: Routing = Routing()
     chat: Chat = Chat()
+    helpers: dict[Name, HelperSettings] = {}
 
     @model_validator(mode="before")
     @classmethod
