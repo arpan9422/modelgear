@@ -57,13 +57,30 @@ Agents send screenshots, for example of a page they are building. Many open mode
 
 The Overview page shows modelgear in the middle and your providers around it. While a request runs, the provider answering it lights up in its group's colour, with the model's name, what it is doing (waiting, thinking, writing, calling a tool), the seconds so far and the tokens it has written. Below are the details of the current or last request: time, time to the first words, tokens in and out (cached and thinking ones too), speed, cost, why it went there, and any model that failed first.
 
-The terminal shows the same for every request:
+The terminal shows the same for every request. Tokens taken from the provider's prompt cache are shown as a share of the input:
 
 ```
 16:51:06 #8 main -> heavy: groq/openai/gpt-oss-120b  ok in 5.7 s, first words after 1.2 s
          tokens: 97 in, 3,000 out (345 thinking), 674 tokens/s
          why: new task: complex work, looks hard
 ```
+
+## Prompt caching
+
+Coding agents send the whole conversation again on every turn. Providers that cache prompts process the part they have seen before faster, and many bill it for less: Groq charges half price for cached input. The model still reads everything, so nothing is left out and answers are not reused. modelgear never shortens, summarises or reuses replies; it only helps the provider's cache hit:
+
+- **Each turn starts exactly like the last one.** Earlier messages are passed on unchanged, and requests translated for OpenAI-style providers start the same way every turn.
+- **A conversation stays on the model that last answered it,** for an hour after its last turn, even if a model listed above it is available again. It moves only if that model fails.
+- **Providers are told which conversation a request belongs to,** where they use that to keep it on the server that holds its cache: OpenRouter, by an `x-session-id`, and OpenAI, by `prompt_cache_key`. Both get a random-looking value that stays the same through the conversation and says nothing about it.
+- **You can see it work.** The Overview shows the share of each model's input that came from cache, as do the Requests page and the terminal. When a conversation's cache was not used though it should have been, the reason says why: it moved to another model, an earlier message changed, or the turn came more than 5 minutes after the last one.
+
+```
+17:53:33 #3 main -> heavy: openrouter/nvidia/nemotron-3.5-lightning:free  ok in 2.8 s
+         tokens: 4,025 in (52% from cache), 107 out (104 thinking), free
+         why: same task; kept on nvidia/nemotron-3.5-lightning:free to reuse its cache
+```
+
+Providers cache only prompts above a minimum size, often about 1,000 tokens, and do not promise a hit every time.
 
 ## How it chooses
 

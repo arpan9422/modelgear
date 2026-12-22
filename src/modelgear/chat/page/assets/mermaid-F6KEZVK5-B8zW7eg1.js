@@ -1,1 +1,0 @@
-export{t as Mermaid}from"./index-BeBBjvi7.js";

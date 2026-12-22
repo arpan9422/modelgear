@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -60,6 +61,18 @@ class Origins:
         if not signature:
             return host == "api.anthropic.com"  # it refuses thinking without a signature
         return self.known.get(hash(signature), provider) != provider
+
+
+# Providers that accept OpenAI's prompt_cache_key. Groq and Gemini refuse the request with it.
+CACHE_KEY_HOSTS = ("api.openai.com", "openrouter.ai")
+
+
+def session_header(provider: Provider, hint: str | None) -> list[tuple[bytes, bytes]]:
+    """OpenRouter sends a conversation back to the server that holds its cache when it knows
+    which conversation a request belongs to."""
+    if hint and provider.host == "openrouter.ai":
+        return [(b"x-session-id", hint.encode())]
+    return []
 
 
 class Untranslatable(Exception):
@@ -181,6 +194,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         body: Body | None,
         *,
         as_is: bool = False,
+        hint: str | None = None,
     ) -> Attempt:
         """Write the request for one model. Changes nothing the model's provider can accept.
 
@@ -203,7 +217,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             async def prepare() -> Attempt:
                 data, note = await describer.replace(body.data, describe_with, look)
                 new = json.dumps(data, ensure_ascii=False).encode()
-                attempt = write(group, target, request, new, Body.parse(new), as_is=True)
+                attempt = write(group, target, request, new, Body.parse(new), as_is=True, hint=hint)
                 attempt.note = note
                 return attempt
 
@@ -214,7 +228,10 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             if problem := translate.blocker(body.data):
                 raise Untranslatable(f"{target} cannot take this request: {problem}")
             data = translate.request(body.data, target.model, provider, notes)
+            if hint and provider.host in CACHE_KEY_HOSTS:
+                data["prompt_cache_key"] = hint  # others refuse the field
             headers = [(b"content-type", b"application/json"), (b"accept-encoding", b"identity")]
+            headers += session_header(provider, hint)
             sent = client.build_request(
                 "POST",
                 f"{provider.base_url}/chat/completions",
@@ -237,6 +254,8 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                 content = body.with_model(target.model)
         headers = clean_headers(request.headers.raw, REQUEST_DROP)
         headers += [(b"accept-encoding", b"identity"), *key_headers(target.provider, provider)]
+        if extra := session_header(provider, hint):
+            headers = [h for h in headers if h[0].lower() != b"x-session-id"] + extra
         url = provider.base_url + request.url.path
         if request.url.query:
             url += f"?{request.url.query}"
@@ -271,9 +290,13 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             return other_path(request, raw, body, usable[0][1])
 
         attempts, problem = [], ""
+        hint = None
+        if decision and decision.session:
+            # The same for every turn of one conversation, and says nothing about it.
+            hint = hashlib.sha256(f"modelgear {router.key(decision)}".encode()).hexdigest()[:32]
         for group, target in usable:
             try:
-                attempts.append(write(group, target, request, raw, body))
+                attempts.append(write(group, target, request, raw, body, hint=hint))
             except Untranslatable as error:
                 problem = problem or str(error)
         if not attempts:
@@ -358,6 +381,8 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         if decision is not None:
             router.finished(decision, record)  # before settle: it compares the two groups
             settle(decision, record.group, record.target, record.failures, record.note)
+            if decision.cache:
+                decision.reason += f"; {decision.cache}"
         live.end(flight, record)
         if decision is not None:
             flight.reason, flight.note = decision.reason, ""  # the note is in the reason now

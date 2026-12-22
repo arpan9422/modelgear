@@ -7,10 +7,13 @@ routing can only lower the price of a request, never raise it.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 
@@ -29,6 +32,17 @@ from modelgear.tasks import Match
 CALLS_PER_TASK = 8
 OUTPUT_PER_CALL = 500
 CHANCE_OF_RETURN = 0.5
+# A conversation stays on the model that last answered it for this long after its last turn, so
+# the provider can reuse its prompt cache. Moving costs the whole conversation at full price.
+STAY = 3600
+# Prompts shorter than this are not cached by most providers, so a miss means nothing.
+CACHEABLE = 1024
+# Where a conversation last differed is worked out from hashes, kept in memory only.
+REMEMBER_PREFIXES = 300
+# Agents move their cache markers to the newest message every turn. That changes nothing cached.
+MARKER = re.compile(r',?\s*"cache_control":\s*\{[^{}]*\}')
+# Requests that belong to a conversation. Side requests, such as titles, have their own prompts.
+ROUTED = ("main", "subagent", "workflow", "compaction")
 # Stand in for models whose price we do not know.
 HEAVY_PRICE, LIGHT_PRICE = MODELS["claude-opus-5-5"], MODELS["claude-haiku-5-5"]
 
@@ -43,6 +57,7 @@ class Conversation:
     context: int = 0  # tokens, as of the last reply
     caches: dict[str, dict] = field(default_factory=dict)  # model -> tokens, at, hour
     turns: dict[str, str] = field(default_factory=dict)  # group -> the model whose turn it was
+    last: dict[str, dict] = field(default_factory=dict)  # group -> model that answered, and when
 
     def warm(self, model: str, now: float) -> int:
         cache = self.caches.get(model)
@@ -65,6 +80,10 @@ class Decision:
     hour: bool = False
     id: int = 0
     provider: str = ""
+    # The first part of the request that differs from this conversation's last one: 0 for the
+    # system prompt and tools, n for message n. None if it only grew.
+    changed: int | None = None
+    cache: str = ""  # why the provider's cache was not used, when it should have been
     # Every model that may answer, best first, each with the group it is there for.
     plan: list[tuple[str, Target]] = field(default_factory=list)
 
@@ -88,11 +107,14 @@ class Router:
         self.clock = clock
         self.salt = secrets.token_bytes(16)
         self.dealt: dict[str, int] = {}  # group -> how many conversations it was given
+        self.prefixes: OrderedDict[str, list[str]] = OrderedDict()
+        self.prompts: dict[str, dict] = {}  # conversation -> its last prompt's size, model, time
+        self.caching: set[str] = set()  # models seen reusing a cache
         self.configure(config)
         self.conversations = {
             key: Conversation(**state)
             for key, state in store.conversations.items()
-            if state.keys() == Conversation.__dataclass_fields__.keys()
+            if state.keys() <= Conversation.__dataclass_fields__.keys()
         }
 
     def configure(self, config: Config) -> None:
@@ -143,15 +165,38 @@ class Router:
             decision.reason = "routing is turned off"
         elif not kind or not session:
             decision.reason = "the agent did not say what kind of request this is"
-        elif kind not in ("main", "subagent", "workflow", "compaction"):
+        elif kind not in ROUTED:
             # Includes auto mode's permission checks, which must never move to a weaker model.
             decision.reason = "side request, kept on the model the agent chose"
             if not self.follows:
                 decision.reason = "side request, never moved to a lighter model"
         else:
             self._route(decision, headers, body, task)
+        if decision.kind in ROUTED and decision.session:
+            self._compare(decision, body)
         self._plan(decision, body)
         return decision
+
+    def _compare(self, decision: Decision, body: Body) -> None:
+        """Note where this request stops matching the conversation's last one."""
+        data = body.data
+
+        def digest(value: object) -> str:
+            text = json.dumps(value, ensure_ascii=False, default=str)
+            return hashlib.sha256(MARKER.sub("", text).encode()).hexdigest()[:16]
+
+        parts = [digest([data.get("system"), data.get("tools")])]
+        parts += [digest(message) for message in data["messages"]]
+        key = self.key(decision)
+        before = self.prefixes.pop(key, None)
+        self.prefixes[key] = parts
+        while len(self.prefixes) > REMEMBER_PREFIXES:
+            self.prefixes.popitem(last=False)
+        if before:
+            for at, old in enumerate(before):
+                if at >= len(parts) or parts[at] != old:
+                    decision.changed = at
+                    break
 
     def _route(
         self, decision: Decision, headers: Mapping[str, str], body: Body, task: str | None
@@ -266,6 +311,10 @@ class Router:
             targets = self.targets[group] if group == "heavy" else self.usable(group, body)
             if self.groups[group].use == "turns" and len(targets) > 1:
                 targets = self._turn(group, targets, talk)
+            if talk and (stay := self._stay(talk, group, targets)) and targets[0] != stay:
+                targets = [stay, *(t for t in targets if t != stay)]
+                if group == decision.tier:
+                    decision.reason += f"; kept on {stay.model} to reuse its cache"
             if body.has_images:
                 ranked = self.sight.rank(self.config, targets, body.model)
                 if group == decision.tier and ranked[:1] != targets[:1]:
@@ -280,6 +329,17 @@ class Router:
                     decision.plan.append((group, target))
         first = decision.plan[0][1]
         decision.provider, decision.sent = first.provider, first.model
+
+    def _stay(self, talk: Conversation, group: str, targets: list[Target]) -> Target | None:
+        """The model that last answered this conversation in this group, if it is still worth
+        going back to: recent enough, and not resting after a failure."""
+        last = talk.last.get(group)
+        if not last or self.clock() - last["at"] > STAY:
+            return None
+        for target in targets:
+            if str(target) == last["model"] and not self.health.rest(target):
+                return target
+        return None
 
     def _turn(self, group: str, targets: list[Target], talk: Conversation | None) -> list[Target]:
         """Give each conversation the next model, then leave it there to reuse its cache."""
@@ -347,6 +407,10 @@ class Router:
             # Every model in the chosen group failed, so finish this task where it worked.
             talk.tier = record.group
         cached = usage.cache_read + usage.cache_write
+        if record.status == 200 and record.target and decision.kind in ROUTED:
+            self._cache_check(decision, record)
+            if record.group:
+                talk.last[record.group] = {"model": str(record.target), "at": self.clock()}
         if record.status == 200 and decision.kind not in ("compaction", "auxiliary"):
             talk.context = usage.input + cached + usage.output
             talk.caches[str(record.target or decision.plan[0][1])] = {
@@ -355,6 +419,35 @@ class Router:
                 "hour": decision.hour,
             }
         self.store.save_conversation(self.key(decision), asdict(talk))
+
+    def _cache_check(self, decision: Decision, record: Record) -> None:
+        """Say why the provider's cache was not used, when it should have been."""
+        usage, model = record.usage, str(record.target)
+        prompt = usage.input + usage.cache_read + usage.cache_write
+        now = self.clock()
+        key = self.key(decision)
+        before = self.prompts.get(key)
+        self.prompts[key] = {"tokens": prompt, "model": model, "at": now}
+        if usage.cache_read:
+            self.caching.add(model)
+        if not before or before["tokens"] < CACHEABLE or usage.cache_read >= before["tokens"] / 2:
+            return
+        if decision.kind == "compaction":
+            return  # a summary replaces the conversation; nothing to reuse
+        idle = now - record.seconds - before["at"]
+        if before["model"] != model:
+            why = f"moved from {before['model']} to {model}"
+        elif decision.changed == 0:
+            why = "the system prompt or tools changed"
+        elif decision.changed is not None:
+            why = f"message {decision.changed} of the conversation changed"
+        elif model not in self.caching:
+            return  # this model has never reported a cache; its row shows 0% cached
+        elif idle > 300:
+            why = f"{idle / 60:.0f} min since the last turn, so its cache had likely expired"
+        else:
+            why = "the provider did not reuse it"
+        decision.cache = f"cache missed: {why}"
 
     @staticmethod
     def key(decision: Decision) -> str:

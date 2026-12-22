@@ -187,8 +187,11 @@ def log_lines(flight: Flight, text: bool) -> list[str]:
     lines = [head]
     if flight.status == 200:
         tokens = f"tokens: {u.input + u.cache_read + u.cache_write:,} in"
+        prompt = u.input + u.cache_read + u.cache_write
         if u.cache_read or u.cache_write:
-            tokens += f" ({u.cache_read:,} from cache, {u.cache_write:,} cached now)"
+            share = round(100 * u.cache_read / prompt) if prompt else 0
+            tokens += f" ({share}% from cache"
+            tokens += f", {u.cache_write:,} cached now)" if u.cache_write else ")"
         tokens += f", {u.output:,} out"
         if u.thinking:
             tokens += f" ({u.thinking:,} thinking)"

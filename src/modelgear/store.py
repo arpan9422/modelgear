@@ -128,7 +128,8 @@ def totals(path: Path, since: float) -> list[dict]:
     try:
         rows = db.execute(
             "SELECT tier, provider, sent, count(*) AS requests, sum(status != 200) AS failed,"
-            " sum(input + cache_write + cache_read) AS input, sum(output) AS output,"
+            " sum(input + cache_write + cache_read) AS input, sum(cache_read) AS cached,"
+            " sum(output) AS output,"
             " avg(CASE WHEN status = 200 THEN seconds END) AS seconds"
             " FROM requests WHERE at > ? GROUP BY tier, provider, sent ORDER BY requests DESC",
             (since,),

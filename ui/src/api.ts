@@ -148,6 +148,7 @@ export type Total = {
   requests: number;
   failed: number;
   input: number;
+  cached: number | null;
   output: number;
   seconds: number | null;
 };

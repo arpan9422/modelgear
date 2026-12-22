@@ -41,13 +41,14 @@ export function Overview({ state, change }: PageProps) {
   return (
     <>
       <Heading name="Where your requests go">
-        Each new task is judged on this computer, then sent to the group of models that suits it.
+        Each new task is judged on this computer, then sent to the group of
+        models that suits it.
       </Heading>
 
       {unready.length > 0 && (
         <p className="mb-6 rounded-lg bg-card px-4 py-3">
-          {unready.map((provider) => provider.label).join(" and ")} needs an API key before it can
-          answer.{" "}
+          {unready.map((provider) => provider.label).join(" and ")} needs an API
+          key before it can answer.{" "}
           <a className="underline underline-offset-4" href="#providers">
             Add a key
           </a>
@@ -75,13 +76,17 @@ export function Overview({ state, change }: PageProps) {
           checked={state.routing}
           className="h-6 w-10 rounded-full bg-input p-0.5 data-[state=checked]:bg-primary"
           id="routing"
-          onCheckedChange={(enabled) => run(() => change("routing", "PUT", { enabled }))}
+          onCheckedChange={(enabled) =>
+            run(() => change("routing", "PUT", { enabled }))
+          }
         >
           <Switch.Thumb className="block size-5 rounded-full bg-card transition-transform data-[state=checked]:translate-x-4" />
         </Switch.Root>
         <label htmlFor="routing">Route automatically</label>
         <span className="text-muted-foreground text-sm">
-          {state.routing ? JUDGES[state.classifier] : "Everything goes to heavy."}
+          {state.routing
+            ? JUDGES[state.classifier]
+            : "Everything goes to heavy."}
         </span>
         <Fault>{fault}</Fault>
       </div>
@@ -143,7 +148,10 @@ function Line({
       </ul>
 
       <div className="relative flex h-8 items-center">
-        <span aria-hidden="true" className="absolute inset-x-0 h-[3px] rounded-full bg-input" />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 h-[3px] rounded-full bg-input"
+        />
         {tried && (
           <motion.span
             animate={{ scaleX: 1 }}
@@ -171,21 +179,29 @@ function Line({
         {group.models.map((model, index) => (
           <li className="flex items-baseline gap-2" key={model.id}>
             <span className="w-4 shrink-0 text-muted-foreground tabular-nums">
-              {group.use === "order" && group.models.length > 1 ? index + 1 : ""}
+              {group.use === "order" && group.models.length > 1
+                ? index + 1
+                : ""}
             </span>
             <span className="min-w-0">
-              <span className="break-words [overflow-wrap:anywhere]">{modelName(model.model)}</span>{" "}
-              <span className="text-muted-foreground text-sm">{labelOf(state, model.provider)}</span>
+              <span className="break-words [overflow-wrap:anywhere]">
+                {modelName(model.model)}
+              </span>{" "}
+              <span className="text-muted-foreground text-sm">
+                {labelOf(state, model.provider)}
+              </span>
               <Condition model={model} />
-            </span>
-            <span className="ml-auto shrink-0 text-muted-foreground text-sm tabular-nums">
-              {count(totals, group.name, model)}
+              <span className="block text-muted-foreground text-sm tabular-nums">
+                {count(totals, group.name, model)}
+              </span>
             </span>
           </li>
         ))}
         {(group.use === "turns" || group.name !== "heavy") && (
           <li className="pl-6 text-muted-foreground text-sm">
-            {group.use === "turns" && group.models.length > 1 && "New chats take turns. "}
+            {group.use === "turns" &&
+              group.models.length > 1 &&
+              "New chats take turns. "}
             {group.name !== "heavy" && "If all fail, heavy answers."}
           </li>
         )}
@@ -198,15 +214,17 @@ export const labelOf = (state: State, name: string) =>
   state.providers.find((provider) => provider.name === name)?.label ?? name;
 
 function count(totals: Total[], group: string, model: GroupModel) {
-  const sum = totals
-    .filter(
-      (row) =>
-        row.tier === group &&
-        row.provider === model.provider &&
-        (model.model === "*" || row.sent === model.model),
-    )
-    .reduce((total, row) => total + row.requests, 0);
-  return sum ? `${sum.toLocaleString()} in 24 h` : "";
+  const rows = totals.filter(
+    (row) =>
+      row.tier === group &&
+      row.provider === model.provider &&
+      (model.model === "*" || row.sent === model.model),
+  );
+  const sum = rows.reduce((total, row) => total + row.requests, 0);
+  const input = rows.reduce((total, row) => total + (row.input ?? 0), 0);
+  const cached = rows.reduce((total, row) => total + (row.cached ?? 0), 0);
+  if (!sum) return "";
+  return `${sum.toLocaleString()} in 24 h${cached ? `, ${Math.round((100 * cached) / input)}% from cache` : ""}`;
 }
 
 const WHY: Record<number, string> = {
@@ -219,13 +237,22 @@ const WHY: Record<number, string> = {
 };
 
 export function Condition({ model }: { model: GroupModel }) {
-  if (!model.ready) return <span className="block text-destructive text-sm">Needs an API key</span>;
+  if (!model.ready)
+    return (
+      <span className="block text-destructive text-sm">Needs an API key</span>
+    );
   if (!model.resting) return null;
   const { status, seconds } = model.resting;
   return (
     <span className="block text-destructive text-sm">
-      {WHY[status] ? `This model ${WHY[status]}` : `Answered with error ${status}`}. Next try in{" "}
-      {seconds > 90 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`}.
+      {WHY[status]
+        ? `This model ${WHY[status]}`
+        : `Answered with error ${status}`}
+      . Next try in{" "}
+      {seconds > 90
+        ? `${Math.round(seconds / 60)} minutes`
+        : `${seconds} seconds`}
+      .
     </span>
   );
 }
@@ -233,7 +260,9 @@ export function Condition({ model }: { model: GroupModel }) {
 function Connect({ state }: { state: State }) {
   return (
     <section className="mt-12">
-      <h2 className="font-semibold text-xl tracking-tight">Connect your tools</h2>
+      <h2 className="font-semibold text-xl tracking-tight">
+        Connect your tools
+      </h2>
       <div className="mt-4 grid gap-x-10 gap-y-6 md:grid-cols-2">
         <div>
           <h3 className="font-medium">Claude Code</h3>
@@ -242,19 +271,25 @@ function Connect({ state }: { state: State }) {
               ? "Connected. Its requests are routed like the ones above."
               : "Run this in the modelgear folder. It shows what will change and asks first."}
           </p>
-          {!state.claudeCode && <Copy text="uv run modelgear attach claude-code" />}
+          {!state.claudeCode && (
+            <Copy text="uv run modelgear attach claude-code" />
+          )}
         </div>
         <div>
-          <h3 className="font-medium">Any tool that speaks the Anthropic format</h3>
+          <h3 className="font-medium">
+            Any tool that speaks the Anthropic format
+          </h3>
           <p className="mt-1 text-muted-foreground">
-            Give it this address, and the local key as its API key. The local key works only on this
-            computer.
+            Give it this address, and the local key as its API key. The local
+            key works only on this computer.
           </p>
           <Copy text={location.origin} />
           <Copy
             hidden
             label="Copy local key"
-            text={async () => (await call<{ token: string }>("token", "POST", {})).token}
+            text={async () =>
+              (await call<{ token: string }>("token", "POST", {})).token
+            }
           />
         </div>
       </div>
@@ -275,7 +310,9 @@ function Copy({
   const { fault, run } = useAction();
   const copy = () =>
     run(async () => {
-      await navigator.clipboard.writeText(typeof text === "string" ? text : await text());
+      await navigator.clipboard.writeText(
+        typeof text === "string" ? text : await text(),
+      );
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
@@ -295,7 +332,12 @@ function Copy({
       <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 text-sm">
         {text as string}
       </code>
-      <Button aria-label={copied ? "Copied" : `Copy ${text}`} onClick={copy} size="icon-sm" variant="ghost">
+      <Button
+        aria-label={copied ? "Copied" : `Copy ${text}`}
+        onClick={copy}
+        size="icon-sm"
+        variant="ghost"
+      >
         <Icon />
       </Button>
       <Fault>{fault}</Fault>

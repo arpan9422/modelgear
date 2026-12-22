@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { call, type LiveRequest, type LiveView, type PageProps, type State, tone } from "./api";
 import { labelOf } from "./overview";
 import { Fault, GroupName, useAction } from "./parts";
+import { share } from "./requests";
 
 /** Polls the router once a second while the page is in view. */
 function useLive() {
@@ -246,7 +247,7 @@ function Detail({ request, state, change }: { request: LiveRequest } & PageProps
     [
       "Tokens in",
       done
-        ? `${tokens(request.input + cached)}${cached ? ` (${tokens(request.cacheRead)} cached)` : ""}`
+        ? `${tokens(request.input + cached)}${request.cacheRead ? ` (${share(request.cacheRead, request.input + cached)} from cache)` : ""}`
         : "",
     ],
     [
