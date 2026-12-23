@@ -112,6 +112,56 @@ def test_google_says_which_allowance_ran_out():
     assert quotas.short(Target("gemini", "x")) is None
 
 
+def test_each_allowance_is_shown_once_with_its_models():
+    clock = Clock()
+    quotas = Quotas(clock)
+    quotas.hosts = {"openrouter": "openrouter.ai"}
+    gemini = Target("gemini", "flash")
+    quotas.account("openrouter", {"free_model_daily_requests": {"limit": 50, "remaining": 12}})
+    quotas.heard(
+        GROQ,
+        {
+            "x-ratelimit-limit-requests": "1000",
+            "x-ratelimit-remaining-requests": "0",
+            "x-ratelimit-reset-requests": "3h",
+        },
+    )
+    shared, groq, silent = quotas.pools([FREE, GROQ, OTHER_FREE, gemini, FREE])
+    assert shared["models"] == [str(FREE), str(OTHER_FREE)] and shared["short"] is None
+    (window,) = shared["windows"]
+    assert (window["left"], window["limit"], window["daily"]) == (12, 50, True)
+    assert groq["short"] == {"why": "its 1,000 requests are used up", "seconds": 10800}
+    assert (silent["windows"], silent["replied"]) == ([], False)
+    clock.now += 10800
+    groq = quotas.pools([GROQ])[0]
+    assert groq["short"] is None and groq["replied"]
+    assert (groq["windows"][0]["left"], groq["windows"][0]["seconds"]) == (1000, None)
+
+
+def test_the_page_lists_free_models_only():
+    groups = {
+        "heavy": ["oa/big", "openrouter/a:free", "openrouter/paid"],
+        "light": ["groq/fast", "openrouter/b:free", "openrouter/a:free"],
+    }
+    mocks = {"oa": MockProvider(), "openrouter": MockProvider(), "groq": MockProvider()}
+    with network(groups, **mocks) as net:
+        free = net.client.get("/ui/api/state").json()["free"]
+        models = [model for pool in free for model in pool["models"]]
+        assert sorted(models) == ["groq/fast", "openrouter/a:free", "openrouter/b:free"]
+
+
+def test_the_last_models_refusal_is_remembered_too():
+    def refuse(request):
+        body = {"error": {"details": [{"violations": [{"quotaId": "RequestsPerDayPerProject"}]}]}}
+        return Reply.json(body, 429)
+
+    with network({"heavy": ["oa/big"], "light": ["oa/big"]}, oa=MockProvider(refuse)) as net:
+        reply = say(net, [{"role": "user", "content": "hi"}])
+        assert reply.status_code == 429  # nothing else could answer
+        short = net.app.state.health.quotas.short(Target("oa", "big"))
+        assert short.why == "its free requests for today are used up"
+
+
 def test_health_passes_over_a_model_without_allowance():
     clock = Clock()
     health = Health(clock)

@@ -21,6 +21,7 @@ from modelgear.chat.routes import chat_routes
 from modelgear.classifier import by_words
 from modelgear.config import AS_ASKED, Config, Provider, Target, home
 from modelgear.control import Control, control_routes
+from modelgear.door import Door
 from modelgear.health import Health
 from modelgear.images import MAX_TOKENS, PROMPT, Describer, Sight, Unseen
 from modelgear.live import Flight, Live, asked, log_lines
@@ -101,10 +102,15 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                 return
 
     async def learn_allowance(client: httpx.AsyncClient) -> None:
-        """OpenRouter's key page says how many free requests are left today. Read every 10 min."""
+        """OpenRouter's key page says how many free requests are left today. Read every 10 min,
+        and soon after a key is added."""
+        read: dict[str, float] = {}
         while True:
-            for name, provider in router.config.providers.items():
-                if provider.host == "openrouter.ai" and ready(name):
+            for name, provider in list(router.config.providers.items()):
+                if provider.host != "openrouter.ai" or not ready(name):
+                    read.pop(name, None)
+                elif time.monotonic() - read.get(name, -600) >= 600:
+                    read[name] = time.monotonic()
                     try:
                         reply = await client.get(
                             f"{provider.base_url.rstrip('/')}/v1/key",
@@ -114,7 +120,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                         health.quotas.account(name, reply.json()["data"])
                     except (httpx.HTTPError, ValueError, KeyError, TypeError):
                         log.info("could not read OpenRouter's free allowance")
-            await asyncio.sleep(600)
+            await asyncio.sleep(10)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -157,11 +163,8 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         return provider in keys or router.config.providers[provider].auth == "none"
 
     def key_headers(name: str, provider: Provider) -> list[tuple[bytes, bytes]]:
-        if provider.auth == "none":
-            return []
-        if provider.auth == "bearer":
-            return [(b"authorization", f"Bearer {keys[name]}".encode())]
-        return [(b"x-api-key", keys[name].encode())]
+        shown = provider.key_header(keys.get(name, ""))
+        return [(header.encode(), value.encode()) for header, value in shown.items()]
 
     async def look(block: dict) -> str:
         """Ask the model chosen for describing images what one image shows."""
@@ -441,6 +444,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     app.add_api_route("/v1/models", forward, methods=["GET"], response_model=None)
     control = Control(router, health, keys, classify, match, apply)
     app.include_router(control_routes(control, token))
-    app.include_router(chat_routes(control, token))
-    app.add_middleware(LocalGuard, token=token)
+    door = Door(token)
+    app.include_router(chat_routes(control, token, door))
+    app.add_middleware(LocalGuard, token=token, door=door)
     return app

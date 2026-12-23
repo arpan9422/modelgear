@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import {
+  ArrowDownToLineIcon,
+  ArrowUpFromLineIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  type LucideIcon,
+  ZapIcon,
+} from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { call, type PageProps, type RequestRow, type Total } from "./api";
+import { Logo } from "./logos";
 import { labelOf } from "./overview";
-import { Fault, GroupName, Heading, useAction } from "./parts";
+import { Fault, GroupName, Heading, Part, useAction } from "./parts";
 
 /** Everything the router handled, from the Playground, Claude Code or any other agent. */
 export function Requests({ state, change }: PageProps) {
@@ -55,9 +64,7 @@ export function Requests({ state, change }: PageProps) {
 
       {totals.length > 0 && (
         <section className="mb-10">
-          <h2 className="font-semibold text-xl tracking-tight">
-            Last 24 hours
-          </h2>
+          <Part name="Last 24 hours" />
           <div className="mt-3 overflow-x-auto rounded-xl bg-card px-5 py-2">
             <table className="w-full text-left">
               <thead className="text-muted-foreground text-sm">
@@ -108,12 +115,19 @@ export function Requests({ state, change }: PageProps) {
 
       {!!rows?.length && (
         <section>
-          <h2 className="font-semibold text-xl tracking-tight">Latest</h2>
+          <Part name="Latest" />
           <ol className="mt-3 divide-y rounded-xl bg-card px-5">
             {rows.map((row) => (
               <li className="py-3" key={row.id}>
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-center gap-2">
                   <GroupName name={row.tier} />
+                  {row.provider && (
+                    <Logo
+                      className="size-6 rounded-md [&_svg]:size-4"
+                      label={labelOf(state, row.provider)}
+                      name={row.provider}
+                    />
+                  )}
                   <span className="min-w-0 truncate" title={row.sent}>
                     {row.sent}
                   </span>
@@ -122,34 +136,34 @@ export function Requests({ state, change }: PageProps) {
                   </time>
                 </div>
                 <p className="text-sm first-letter:uppercase">{row.reason}</p>
-                <p className="text-muted-foreground text-sm">
-                  {row.status === 200 ? (
-                    <>
-                      {(
-                        row.input +
-                        row.cache_write +
-                        row.cache_read
-                      ).toLocaleString()}{" "}
-                      tokens in
+                {row.status === 200 ? (
+                  <ul className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm tabular-nums">
+                    <Fact icon={ArrowUpFromLineIcon} what="Tokens in">
+                      {(row.input + row.cache_write + row.cache_read).toLocaleString()}
                       {row.cache_read
                         ? ` (${share(row.cache_read, row.input + row.cache_write + row.cache_read)} from cache)`
                         : ""}
-                      , {row.output.toLocaleString()} out
-                      {row.thinking
-                        ? ` (${row.thinking.toLocaleString()} thinking)`
-                        : ""}
-                      , {row.seconds.toFixed(1)} seconds
-                      {row.first === null
-                        ? ""
-                        : `, first words after ${row.first.toFixed(1)} s`}
-                      {row.complete ? "" : ", cut short"}
-                    </>
-                  ) : (
-                    <span className="text-destructive">
-                      Error {row.status} from the provider
-                    </span>
-                  )}
-                </p>
+                    </Fact>
+                    <Fact icon={ArrowDownToLineIcon} what="Tokens out">
+                      {row.output.toLocaleString()}
+                      {row.thinking ? ` (${row.thinking.toLocaleString()} thinking)` : ""}
+                    </Fact>
+                    <Fact icon={ClockIcon} what="Total time">
+                      {row.seconds.toFixed(1)} s
+                    </Fact>
+                    {row.first !== null && (
+                      <Fact icon={ZapIcon} what="Time to the first words">
+                        {row.first.toFixed(1)} s
+                      </Fact>
+                    )}
+                    {!row.complete && <li>Cut short</li>}
+                  </ul>
+                ) : (
+                  <p className="mt-1 flex items-center gap-1.5 text-destructive text-sm">
+                    <CircleAlertIcon aria-hidden="true" className="size-4" /> Error {row.status} from
+                    the provider
+                  </p>
+                )}
                 {fixed[row.id] ? (
                   <p className="mt-1 text-sm">
                     Noted. Tasks like this one will go to{" "}
@@ -185,6 +199,24 @@ export function Requests({ state, change }: PageProps) {
   );
 }
 
+function Fact({
+  icon: Icon,
+  what,
+  children,
+}: {
+  icon: LucideIcon;
+  what: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex items-center gap-1.5" title={what}>
+      <Icon aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{what}:</span>
+      <span>{children}</span>
+    </li>
+  );
+}
+
 export function share(part: number | null, whole: number | null) {
   return whole ? `${Math.round((100 * (part ?? 0)) / whole)}%` : "";
 }
@@ -203,7 +235,7 @@ function Number({
   children,
   head = false,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   head?: boolean;
 }) {
   const Cell = head ? "th" : "td";

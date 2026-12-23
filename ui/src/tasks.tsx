@@ -1,3 +1,16 @@
+import {
+  ArrowRightIcon,
+  CalculatorIcon,
+  DatabaseIcon,
+  LanguagesIcon,
+  LayoutTemplateIcon,
+  type LucideIcon,
+  MailIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,14 +32,24 @@ import {
 import {
   Choose,
   Fault,
+  Field,
   GroupName,
   groupOptions,
   Heading,
+  IconButton,
+  Part,
   Popup,
   TryIt,
   useAction,
 } from "./parts";
-import { Field } from "./providers";
+
+const IDEA_ICONS: Record<string, LucideIcon> = {
+  maths: CalculatorIcon,
+  email: MailIcon,
+  databases: DatabaseIcon,
+  "web-pages": LayoutTemplateIcon,
+  hindi: LanguagesIcon,
+};
 
 /** Starting points. People should replace the examples with messages of their own. */
 const IDEAS: { name: string; examples: string[] }[] = [
@@ -86,8 +109,8 @@ export function Tasks({ state, change }: PageProps) {
     <>
       <Heading name="Tasks">
         Send messages about one subject to models you choose. Give a few
-        examples, and messages that mean something similar will follow them.
-        Everything else goes to light or heavy as usual.
+        examples, and messages that mean something similar follow them. The rest
+        goes to light or heavy as usual.
       </Heading>
 
       <TryIt
@@ -131,11 +154,13 @@ export function Tasks({ state, change }: PageProps) {
               key={task.name}
             >
               <div className="mr-auto min-w-0 flex-1 basis-64">
-                <h2 className="font-medium">
-                  {title(task.name)}{" "}
-                  <span className="font-normal text-muted-foreground">
-                    goes to
-                  </span>{" "}
+                <h2 className="flex flex-wrap items-center gap-2 font-medium">
+                  {title(task.name)}
+                  <ArrowRightIcon
+                    aria-label="goes to"
+                    className="size-4 text-muted-foreground"
+                    role="img"
+                  />
                   <GroupName name={task.group} />
                 </h2>
                 <p className="mt-1 text-muted-foreground text-sm">
@@ -145,24 +170,20 @@ export function Tasks({ state, change }: PageProps) {
                 </p>
               </div>
               <div className="flex gap-1">
-                <Button
-                  aria-label={`Edit ${task.name}`}
+                <IconButton
+                  hint="Edit"
+                  icon={PencilIcon}
+                  label={`Edit ${task.name}`}
                   onClick={() => setEditing({ task, isNew: false })}
-                  size="sm"
-                  variant="secondary"
-                >
-                  Edit
-                </Button>
-                <Button
-                  aria-label={`Delete ${task.name}`}
+                />
+                <IconButton
+                  hint="Delete"
+                  icon={Trash2Icon}
+                  label={`Delete ${task.name}`}
                   onClick={() =>
                     run(() => change(`tasks/${task.name}`, "DELETE"))
                   }
-                  size="sm"
-                  variant="ghost"
-                >
-                  Delete
-                </Button>
+                />
               </div>
             </li>
           ))}
@@ -172,38 +193,40 @@ export function Tasks({ state, change }: PageProps) {
 
       {state.corrections.length > 0 && (
         <section className="mt-8">
-          <h2 className="font-semibold text-xl tracking-tight">
-            Your corrections
-          </h2>
-          <p className="mt-1 max-w-2xl text-muted-foreground">
+          <Part name="Your corrections">
             Tasks you moved with /heavy, /light or the Requests page. New tasks
             that mean nearly the same follow them. Only the classifier's numbers
             for each task are kept, never its text.
-          </p>
+          </Part>
           <ul className="mt-3 divide-y rounded-xl bg-card">
             {state.corrections.map((fix) => (
               <li
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3"
                 key={fix.id}
               >
-                <span className="mr-auto">
-                  {new Date(fix.at * 1000).toLocaleDateString(undefined, {
-                    day: "numeric",
-                    month: "short",
-                  })}
-                  {fix.category && `, judged “${fix.category}”`}: moved from{" "}
-                  <GroupName name={fix.was} /> to <GroupName name={fix.tier} />
+                <span className="mr-auto flex flex-wrap items-center gap-x-2">
+                  <GroupName name={fix.was} />
+                  <ArrowRightIcon
+                    aria-label="moved to"
+                    className="size-4 text-muted-foreground"
+                    role="img"
+                  />
+                  <GroupName name={fix.tier} />
+                  <span className="text-muted-foreground text-sm">
+                    {fix.category && `${title(fix.category)}, `}
+                    {new Date(fix.at * 1000).toLocaleDateString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </span>
                 </span>
-                <Button
-                  aria-label="Forget this correction"
+                <IconButton
+                  icon={Undo2Icon}
+                  label="Forget this correction"
                   onClick={() =>
                     run(() => change(`corrections/${fix.id}`, "DELETE"))
                   }
-                  size="sm"
-                  variant="ghost"
-                >
-                  Forget
-                </Button>
+                />
               </li>
             ))}
           </ul>
@@ -211,7 +234,7 @@ export function Tasks({ state, change }: PageProps) {
       )}
 
       <section className="mt-8">
-        <h2 className="font-semibold text-xl tracking-tight">Add tasks</h2>
+        <Part name="Add tasks" />
         <div className="mt-3 flex flex-wrap gap-2">
           {ideas.map((idea) => (
             <Button
@@ -221,7 +244,7 @@ export function Tasks({ state, change }: PageProps) {
               }
               variant="secondary"
             >
-              {title(idea.name)}
+              <IdeaIcon name={idea.name} /> {title(idea.name)}
             </Button>
           ))}
           <Button
@@ -232,7 +255,7 @@ export function Tasks({ state, change }: PageProps) {
               })
             }
           >
-            Something else
+            <PlusIcon /> Something else
           </Button>
         </div>
         {state.classifier !== "trained" && (
@@ -256,6 +279,11 @@ export function Tasks({ state, change }: PageProps) {
       </Popup>
     </>
   );
+}
+
+function IdeaIcon({ name }: { name: string }) {
+  const Icon = IDEA_ICONS[name] ?? PlusIcon;
+  return <Icon aria-hidden="true" />;
 }
 
 function TaskForm({
@@ -293,8 +321,7 @@ function TaskForm({
           {isNew ? "Add tasks" : `Edit ${title(task.name)}`}
         </DialogTitle>
         <DialogDescription>
-          Messages you would really send make the best examples. Four to ten is
-          a good number.
+          Use messages you would really send. Four to ten is a good number.
         </DialogDescription>
       </DialogHeader>
       <form
@@ -315,7 +342,8 @@ function TaskForm({
           </Field>
         )}
         <Field
-          hint="One on each line. Matching works in English. For other writing systems, such as Hindi letters, any message in the same letters matches."
+          about="Matching works in English. For other writing systems, such as Hindi letters, any message in the same letters matches."
+          hint="One on each line."
           id="examples"
           label="Examples"
         >
@@ -329,7 +357,7 @@ function TaskForm({
           />
         </Field>
         <Field
-          hint="Need different models for this? Make a new group on the Models page first."
+          about="Need different models for this? Make a new group on the Models page first."
           id="to"
           label="Send them to"
         >

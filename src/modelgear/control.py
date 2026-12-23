@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from modelgear import __version__
-from modelgear.catalog import CATALOG, models_url
+from modelgear.catalog import CATALOG, KINDS, Known, models_url
 from modelgear.config import (
     NAME,
     Config,
@@ -102,6 +102,10 @@ class NewProvider(BaseModel):
     base_url: str | None = Field(None, max_length=300)
     format: Literal["anthropic", "openai"] = "openai"
     key: str | None = Field(None, max_length=500)
+    # For a provider in the catalogue: the parts of its address that differ for each person, and
+    # the region when it is not the usual one.
+    blanks: dict[str, str] = Field({}, max_length=5)
+    place: str | None = Field(None, max_length=60)
 
 
 class Key(BaseModel):
@@ -126,6 +130,7 @@ class HelperChange(BaseModel):
     edits: bool | None = None
     commands: bool | None = None
     minutes: int | None = Field(None, ge=1, le=240)
+    effort: Literal["own", "low", "medium", "high"] | None = None
 
 
 class ImageChange(BaseModel):
@@ -155,9 +160,81 @@ def clean_key(key: str) -> str:
     return key
 
 
+def listing(name: str, item: Known) -> dict:
+    """A provider the person could connect, as the page shows it."""
+    return {
+        "name": name,
+        "label": item.label,
+        "note": item.note,
+        "kind": item.kind,
+        "free": item.free,
+        "keyPage": item.key_page,
+        "needsKey": item.auth != "none",
+        "places": [{"label": p.label, "keyPage": p.key_page} for p in item.places],
+        "blanks": [
+            {"name": b.name, "label": b.label, "hint": b.hint, "default": b.default}
+            for b in item.blanks
+        ],
+    }
+
+
+def rows_of(body: object) -> list[dict]:
+    """The models in a list. Most providers use OpenAI's shape, and a few their own."""
+    if isinstance(body, dict):
+        body = next(
+            (body[k] for k in ("data", "models", "result") if body.get(k) is not None), None
+        )
+    if not isinstance(body, list):
+        raise ValueError("no list")
+    rows = []
+    for row in body:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("task")  # Cloudflare says what each model does, and its id is internal
+        if isinstance(kind, dict):
+            if kind.get("name") != "Text Generation":
+                continue
+            row = {**row, "id": row.get("name")}
+        id = row.get("id") or row.get("name")
+        if isinstance(id, str) and not any(c.isspace() for c in id):
+            rows.append({**row, "id": id.removeprefix("models/")})
+    return rows
+
+
+# Enough to find one that chats: lists also hold models that answer elsewhere.
+KEY_TRIES = 4
+
+
+async def key_works(client: httpx.AsyncClient, provider: Provider, key: str, ids: list[str]):
+    """Whether a provider that shows its list to anyone takes this key. None: cannot tell.
+
+    Sends a chat request without any message, which no model can answer, so it costs nothing.
+    Providers look at the key first and refuse a missing one, which shows that the check works.
+    """
+    path = "/v1/messages" if provider.format == "anthropic" else "/chat/completions"
+
+    async def ask(id: str, headers: dict[str, str]) -> int:
+        body = {"model": id, "messages": [], "max_tokens": 1}
+        url = provider.base_url + path
+        return (await client.post(url, headers=headers, json=body, timeout=10)).status_code
+
+    try:
+        for id in ids[:KEY_TRIES]:
+            if await ask(id, {}) not in (401, 402, 403):
+                continue
+            status = await ask(id, provider.key_header(key))
+            if status in (401, 403):
+                return False
+            if status in (200, 400, 402, 422, 429):  # it knows who is asking
+                return True
+    except httpx.HTTPError:
+        pass
+    return None
+
+
 def control_routes(control: Control, token: str) -> APIRouter:
     routes = APIRouter(prefix="/ui/api")
-    lists: dict[str, tuple[float, list[dict]]] = {}
+    lists: dict[str, tuple[float, dict]] = {}
     sight = control.router.sight
 
     def change(work: Callable[[], None]) -> Response:
@@ -192,6 +269,20 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 "why": rest.why,
             }
 
+        def free(target: Target) -> bool:
+            seen = CATALOG.get(target.provider)
+            return bool(
+                seen
+                and seen.free
+                and target.model.endswith(seen.free_names)
+                and target.provider in config.providers
+                and control.ready(target.provider)
+            )
+
+        used = [target for group in config.groups.values() for target in group.targets]
+        if config.images.describe_with:
+            used.append(Target.parse(config.images.describe_with))
+
         providers = []
         for name, provider in config.providers.items():
             seen = CATALOG.get(name)
@@ -203,7 +294,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                     "format": provider.format,
                     "needsKey": provider.auth != "none",
                     "keySource": None if provider.auth == "none" else key_source(name),
-                    "keyPage": seen.key_page if seen else None,
+                    "keyPage": key_page(seen, provider) if seen else None,
                     "ready": control.ready(name),
                     "groups": [
                         group
@@ -216,16 +307,11 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "version": __version__,
             "providers": providers,
             "catalog": [
-                {
-                    "name": name,
-                    "label": item.label,
-                    "note": item.note,
-                    "keyPage": item.key_page,
-                    "needsKey": item.auth != "none",
-                }
+                listing(name, item)
                 for name, item in CATALOG.items()
                 if name not in config.providers
             ],
+            "kinds": KINDS,
             "groups": [
                 {
                     "name": name,
@@ -245,6 +331,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 }
                 for name, group in config.groups.items()
             ],
+            "free": control.health.quotas.pools(filter(free, used)),
             "tasks": [{"name": name, **task.model_dump()} for name, task in config.tasks.items()],
             "routing": config.routing.enabled,
             "classifier": getattr(control.classify, "status", "words"),
@@ -260,6 +347,10 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "folder": str(home() / "workspace"),
             "config": str(home() / "config.yaml"),
         }
+
+    def key_page(seen: Known, provider: Provider) -> str | None:
+        there = [p.key_page for p in seen.places if p.base_url == provider.base_url]
+        return there[0] if there else seen.key_page
 
     def helpers(config: Config) -> list[dict]:
         try:
@@ -284,6 +375,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
                     "edits": settings.edits,
                     "commands": settings.commands,
                     "minutes": settings.minutes,
+                    "effort": settings.effort if helper.has_effort else None,
                     "allowed": allowed(helper, settings.edits, settings.commands),
                     "sandboxed": helper.always_sandboxed,
                     "signIn": helper.sign_in,
@@ -342,7 +434,10 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 except ValidationError as error:
                     raise Refused(f"The address {reason(error)}.") from None
             elif data.name in CATALOG:
-                new = CATALOG[data.name].provider()
+                try:
+                    new = CATALOG[data.name].provider(data.blanks, data.place)
+                except ValueError as error:
+                    raise Refused(str(error)) from None
             else:
                 raise Refused("Enter the provider's address.")
             key = clean_key(data.key) if data.key and new.auth != "none" else None
@@ -409,24 +504,27 @@ def control_routes(control: Control, token: str) -> APIRouter:
             provider = known(name)
             if not control.ready(name):
                 raise Refused("Add an API key first.")
-            at, found = lists.get(name, (0.0, []))
-            if time.monotonic() - at > LIST_LASTS or not found:
+            at, found = lists.get(name, (0.0, {}))
+            if time.monotonic() - at > LIST_LASTS or not found.get("models"):
                 found = await fetch(request.app.state.client, name, provider)
                 lists[name] = time.monotonic(), found
-            return JSONResponse({"models": found})
+            return JSONResponse(found)
         except Refused as error:
             return error_response(400, "invalid_request_error", str(error))
 
-    async def fetch(client: httpx.AsyncClient, name: str, provider: Provider) -> list[dict]:
+    async def fetch(client: httpx.AsyncClient, name: str, provider: Provider) -> dict:
+        """What can be chosen here, and whether the key was seen to work (None: cannot tell)."""
         # OpenRouter answers this header with its Claude models only, so send it just where needed.
         headers = (
             {"anthropic-version": "2023-06-01"} if provider.host == "api.anthropic.com" else {}
         )
         key = control.keys.get(name, "")
-        if provider.auth == "x-api-key":
-            headers["x-api-key"] = key
-        if provider.auth == "bearer" or provider.host == "api.deepseek.com":
-            headers["authorization"] = f"Bearer {key}"  # DeepSeek lists in the OpenAI format only
+        seen = CATALOG.get(name)
+        names = seen.names if seen else ""
+        plain = dict(headers)
+        headers |= provider.key_header(key)
+        if provider.host == "api.deepseek.com":
+            headers["authorization"] = f"Bearer {key}"  # it lists in the OpenAI format only
         urls = [models_url(name, provider)]
         if provider.host == "openrouter.ai":  # its list is public, so check the key as well
             urls.insert(0, f"{provider.base_url}/v1/key")
@@ -436,22 +534,35 @@ def control_routes(control: Control, token: str) -> APIRouter:
                 if reply.status_code in (400, 401, 403):
                     raise Refused("The provider did not accept this key.")
                 if reply.status_code >= 400:
+                    if names:
+                        return {"models": [], "keyWorks": None, "hint": names}
                     raise Refused(
                         f"No model list from this provider (error {reply.status_code}). "
                         "You can still type a model's name."
                     )
+            if names:
+                return {"models": [], "keyWorks": True, "hint": names}
             found = []
-            rows = reply.json()["data"]
+            rows = rows_of(reply.json())
             sight.learn(provider.host, rows)
             for row in rows:
-                id = str(row["id"]).removeprefix("models/")
+                id = row["id"]
                 if NOT_CHAT.search(id):
                     continue
                 price = row.get("pricing") or {}
                 free = price.get("prompt") == "0" and price.get("completion") == "0"
                 images = sight.sees(control.config, Target(name, id))
                 found.append({"id": id, "free": free, "images": images})
-            return sorted(found, key=lambda row: row["id"])
+            found.sort(key=lambda row: row["id"])
+            works = True
+            # Many providers show their list to anyone, so a wrong key would look fine.
+            if provider.auth != "none" and len(urls) == 1:
+                stranger = await client.get(urls[0], headers=plain, timeout=15)
+                if stranger.status_code < 400:
+                    works = await key_works(client, provider, key, [row["id"] for row in found])
+                    if works is False:
+                        raise Refused("The provider did not accept this key.")
+            return {"models": found, "keyWorks": works, "hint": ""}
         except httpx.HTTPError:
             if provider.auth == "none":
                 raise Refused(

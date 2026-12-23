@@ -1,9 +1,19 @@
+import {
+  BrainIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  HourglassIcon,
+  type LucideIcon,
+  PenLineIcon,
+  WrenchIcon,
+} from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { call, type LiveRequest, type LiveView, type PageProps, type State, tone } from "./api";
+import { Logo } from "./logos";
 import { labelOf } from "./overview";
-import { Fault, GroupName, useAction } from "./parts";
+import { Fault, GroupName, Info, Mark, useAction } from "./parts";
 import { share } from "./requests";
 
 /** Polls the router once a second while the page is in view. */
@@ -36,6 +46,20 @@ const DOING: Record<string, string> = {
   writing: "writing",
   done: "answered",
 };
+
+const PHASES: Record<LiveRequest["phase"], LucideIcon> = {
+  waiting: HourglassIcon,
+  thinking: BrainIcon,
+  writing: PenLineIcon,
+  tool: WrenchIcon,
+  done: CircleCheckIcon,
+  failed: CircleAlertIcon,
+};
+
+function Phase({ request }: { request: LiveRequest }) {
+  const Icon = PHASES[request.phase];
+  return <Icon aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />;
+}
 
 const doing = (request: LiveRequest) =>
   request.phase === "tool"
@@ -78,7 +102,7 @@ export function Live({ state, change }: PageProps) {
         <Detail change={change} request={shown} state={state} />
       ) : (
         <p className="mt-4 text-muted-foreground">
-          Nothing has come through since modelgear started. Requests show here as they happen.
+          Nothing yet. Requests show here as they happen.
         </p>
       )}
       {finished.length > 1 && <Recent requests={finished.slice(running.length ? 0 : 1, 7)} state={state} />}
@@ -101,7 +125,7 @@ function place(index: number, count: number) {
 function Map({ names, running, finished, state }: Spread) {
   const still = useReducedMotion();
   return (
-    <div className="relative hidden h-96 rounded-xl bg-card lg:block">
+    <div className="relative hidden h-80 rounded-xl bg-card lg:block">
       <svg
         aria-hidden="true"
         className="absolute inset-0 size-full"
@@ -149,7 +173,9 @@ function Map({ names, running, finished, state }: Spread) {
         })}
 
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 bg-background px-5 py-3 text-center">
-        <p className="font-semibold">modelgear</p>
+        <p className="flex items-center justify-center gap-2 font-semibold">
+          <Mark className="size-5" /> modelgear
+        </p>
         <p className="text-muted-foreground text-sm">
           {running.length ? `${running.length} running` : "Waiting for a request"}
         </p>
@@ -172,7 +198,14 @@ function Map({ names, running, finished, state }: Spread) {
               borderColor: here.length ? tone(here[0].tier).line : undefined,
             }}
           >
-            <p className="font-semibold">{labelOf(state, name)}</p>
+            <p className="flex items-center gap-2 font-semibold">
+              <Logo
+                className="size-6 rounded-md [&_svg]:size-4"
+                label={labelOf(state, name)}
+                name={name}
+              />
+              <span className="truncate">{labelOf(state, name)}</span>
+            </p>
             {here.length ? (
               here.map((request) => (
                 <div className="text-sm" key={request.id}>
@@ -180,6 +213,7 @@ function Map({ names, running, finished, state }: Spread) {
                     {request.model}
                   </p>
                   <p className="text-muted-foreground tabular-nums">
+                    <Phase request={request} />
                     {doing(request)}, {seconds(request.seconds)}
                     {request.output > 0 && `, ~${tokens(request.output)} tokens`}
                   </p>
@@ -215,7 +249,14 @@ function List({ names, running, finished, state }: Spread) {
             key={name}
             style={{ borderLeftColor: here.length ? tone(here[0].tier).line : "transparent" }}
           >
-            <p className="font-semibold">{labelOf(state, name)}</p>
+            <p className="flex items-center gap-2 font-semibold">
+              <Logo
+                className="size-6 rounded-md [&_svg]:size-4"
+                label={labelOf(state, name)}
+                name={name}
+              />
+              {labelOf(state, name)}
+            </p>
             {here.map((request) => (
               <p className="text-sm [overflow-wrap:anywhere]" key={request.id}>
                 {request.model}{" "}
@@ -270,6 +311,7 @@ function Detail({ request, state, change }: { request: LiveRequest } & PageProps
         <span
           className={cn("ml-auto text-sm", request.phase === "failed" && "text-destructive")}
         >
+          <Phase request={request} />
           {doing(request)}
           {done && `, ${ago(request.at)}`}
         </span>
@@ -295,23 +337,24 @@ function Detail({ request, state, change }: { request: LiveRequest } & PageProps
           <Said label={done ? "Reply" : "Reply so far"} text={request.reply} />
         </div>
       )}
-      <label className="mt-4 flex items-start gap-2 text-sm">
-        <input
-          checked={state.logs.text}
-          className="mt-0.5 size-4 accent-(--primary)"
-          disabled={working}
-          onChange={(event) =>
-            run(() => change("logs", "PUT", { text: event.target.checked }))
-          }
-          type="checkbox"
-        />
-        <span>
-          Show what was asked and answered, here and in the terminal
-          <span className="block text-muted-foreground">
-            Kept in memory only, for the last 30 requests, and never saved.
-          </span>
-        </span>
-      </label>
+      <div className="mt-4 flex items-center gap-1 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            checked={state.logs.text}
+            className="size-4 accent-(--primary)"
+            disabled={working}
+            onChange={(event) =>
+              run(() => change("logs", "PUT", { text: event.target.checked }))
+            }
+            type="checkbox"
+          />
+          Show the messages
+        </label>
+        <Info about="showing messages">
+          Shows what was asked and answered, here and in the terminal. Kept in memory only, for the
+          last 30 requests, and never saved.
+        </Info>
+      </div>
       <Fault>{fault}</Fault>
     </div>
   );

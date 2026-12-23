@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import locale
 import os
+import queue
 import re
 import shutil
 import signal
@@ -19,7 +20,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +54,7 @@ class Helper:
     sign_in: str = ""  # how to sign in, when it says it is not
     # Runs commands inside its own sandbox whatever it is told, read-only unless it may edit.
     always_sandboxed: bool = False
+    has_effort: bool = False  # can be told how long to think
 
     def find(self) -> str | None:
         return shutil.which(self.program)
@@ -76,6 +78,7 @@ CODEX = Helper(
     rules="https://openai.com/policies/terms-of-use/",
     sign_in="run `codex login`",
     always_sandboxed=True,
+    has_effort=True,
 )
 COPILOT = Helper(
     name="copilot",
@@ -91,6 +94,37 @@ AGY = ANTIGRAVITY
 # Windows limits a command line to about 32,000 characters; Copilot takes its task on it.
 LONGEST_ARGUMENT = 24_000
 NPM_SHIM = re.compile(r'"%(?:dp0|~dp0)%\\?([^"%]+\.(?:js|cjs|mjs|exe))"', re.IGNORECASE)
+
+
+# Without this, Codex has given up on a whole task over one blocked command, and over the minutes
+# its own sandbox needs the first time it may write in a folder on Windows.
+CODEX_NOTE = (
+    "About this run: you are working unattended, so nobody can approve anything or answer "
+    "questions. Stay inside the sandbox. If a command is blocked, do the step another way, and "
+    "change files with your file-editing tool. Do the whole task before you answer: reading files "
+    "is not progress by itself. The first command can take up to 10 minutes to return while the "
+    "sandbox is being set up: keep waiting for it."
+)
+# How Codex must answer, so it is known whether the work is finished.
+CODEX_REPORT = Path(__file__).with_name("codex_report.json")
+CODEX_ANSWER = (
+    "In `answer`, write the full report for the whole task, not only for this step. List in "
+    "`remaining` every part that is still not done, and in `blocked` what cannot be done here."
+)
+CODEX_CONTINUE = (
+    "The task is not finished. You said this is left:\n{left}\n\nDo it now, all of it, before you "
+    "answer. " + CODEX_ANSWER
+)
+CODEX_CHECK = (
+    "Before this counts as finished, check it. Go through the original task from the start, item "
+    "by item, and compare each one with what is really in the files: every file, function, route, "
+    "name and value it asks for, spelled as the task spells it. Fix what is missing or different "
+    "now. If all of it is right, change nothing. " + CODEX_ANSWER
+)
+SIGN_IN_WORDS = ("auth", "sign in", "login", "logged in", "access token", "refresh token")
+TURNS = 15  # the most times Codex is asked to go on with one task
+STUCK = 3  # stop after this many turns in a row that got nothing done
+WRONG_MODEL = re.compile(r"\bmodel\b.*(not supported|not allowed|not available|not exist)", re.I)
 
 
 class Unsafe(Exception):
@@ -293,7 +327,7 @@ def clean_env() -> dict[str, str]:
 
 @dataclass
 class Outcome:
-    status: str  # done, failed, timeout or cancelled
+    status: str  # done, unfinished, failed, timeout or cancelled
     text: str
     seconds: float = 0.0
     tokens: int | None = None
@@ -301,8 +335,46 @@ class Outcome:
     record: str = ""  # step by step, what it did
 
 
+@dataclass
+class Report:
+    """What Codex says about its work so far."""
+
+    answer: str
+    remaining: list[str]
+    blocked: list[str]
+
+
+def read_report(text: str) -> Report | None:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
+        return None
+
+    def items(name: str) -> list[str]:
+        found = data.get(name)
+        return [str(i).strip()[:400] for i in found if str(i).strip()] if found else []
+
+    return Report(data["answer"].strip(), items("remaining"), items("blocked"))
+
+
+def bullets(items: list[str]) -> str:
+    return "\n".join(f"- {item}" for item in items)
+
+
+@dataclass
+class Turn:
+    """One start of the helper's program: what it reported, printed and ended with."""
+
+    result: dict | None
+    said: list[str]
+    errors: list[str]
+    code: int
+
+
 class Job:
-    """One task for Antigravity. `run` blocks; `cancel` may be called from any thread."""
+    """One task for a helper. `run` blocks; `cancel` may be called from any thread."""
 
     def __init__(
         self,
@@ -314,9 +386,11 @@ class Job:
         edits: bool,
         minutes: float,
         commands: bool = False,
+        effort: str = "own",
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.helper, self.program, self.task, self.folder = helper, program, task, folder
+        self.effort = effort
         self.edits, self.minutes = edits, minutes
         self.commands = edits and commands
         self.progress = progress or (lambda message: None)
@@ -336,12 +410,23 @@ class Job:
         if process:
             kill_tree(process)
 
-    def command(self) -> list[str]:
+    def command(self, thread: str | None = None) -> list[str]:
+        """How to start the helper. With `thread`, Codex goes on with that session."""
         start = launch(self.program)
         if self.helper is CODEX:
             sandbox = "workspace-write" if self.edits else "read-only"
+            # Never ask for approval: nobody is there to give it, so asking to leave the sandbox
+            # only ends the work. The sandbox stays; what it blocks is reported back to Codex.
+            options = ["--json", "--skip-git-repo-check", "-c", 'approval_policy="never"']
+            # Set as a setting, and on every turn: a session that goes on forgets its sandbox.
+            options += ["-c", f'sandbox_mode="{sandbox}"']
+            if self.effort != "own":
+                options += ["-c", f'model_reasoning_effort="{self.effort}"']
+            options += ["--output-schema", str(CODEX_REPORT)]
             # "-": the task is read from standard input.
-            return [*start, "exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox, "-"]
+            if thread:
+                return [*start, "exec", "resume", *options, thread, "-"]
+            return [*start, "exec", *options, "-"]
         if self.helper is COPILOT:
             return [
                 *start,
@@ -364,7 +449,7 @@ class Job:
     def given(self) -> bytes:
         """What goes in on standard input: the task, as data, so no part of it is an option."""
         if self.helper is CODEX:
-            return self.task.encode()
+            return f"{self.task}\n\n{CODEX_NOTE} {CODEX_ANSWER}".encode()
         if self.helper is COPILOT:
             return b""  # it takes the task as the value of -p
         return (json.dumps({"event": "user", "message": {"content": self.task}}) + "\n").encode()
@@ -377,18 +462,118 @@ class Job:
         if self.helper is COPILOT and len(self.task) > LONGEST_ARGUMENT:
             activity.discard()
             return Outcome("failed", f"The task is too long for {label}. Shorten it.")
+        timer = threading.Timer(self.minutes * 60, self._stop, ("timeout",))
+        timer.daemon = True
+        timer.start()
         try:
-            command = self.command()
-        except Unsafe as error:
+            if self.helper is CODEX:
+                outcome, result = self.codex(activity)
+            else:
+                turn = self.turn(self.command, self.given(), activity)
+                outcome, result = self.judged(turn), getattr(turn, "result", None)
+        finally:
+            timer.cancel()
+            with self._lock:
+                self._ended = self._ended or "ended"
+        if self._process is None:  # it never started, so there is nothing to show
             activity.discard()
+            return outcome
+        activity.finish()
+        outcome.seconds = round(time.monotonic() - started, 1)
+        usage = (result or {}).get("usage")
+        thinking = usage.get("thinking_tokens") if isinstance(usage, dict) else None
+        replied = str((result or {}).get("response") or "").strip() or outcome.text
+        outcome.record = activity.report(
+            label, replied, thinking if isinstance(thinking, int) else None
+        )
+        return outcome
+
+    def judged(self, turn: Turn | Outcome) -> Outcome:
+        if isinstance(turn, Outcome):
+            return turn
+        judge = self.judge if self.helper is AGY else self.judge_plain
+        return judge(self._ended, turn.result, turn.said, turn.errors, turn.code)
+
+    def codex(self, activity: Activity) -> tuple[Outcome, dict | None]:
+        """Codex often ends its turn with work left, and sometimes says it is done when it is
+        not. So it goes on, in the same session, until nothing is left and, for changes to
+        files, until a check of its own work against the task changes nothing more."""
+        label = self.helper.label
+        report: Report | None = None
+        result: dict | None = None
+        thread, given, idle, checking = None, self.given(), 0, False
+        for number in range(1, TURNS + 1):
+            turn = self.turn(lambda t=thread: self.command(t), given, activity)
+            outcome = self.judged(turn)
+            if isinstance(turn, Turn) and turn.result:
+                # Codex counts a whole session, so the last count is the total.
+                usage = turn.result["usage"] or (result or {}).get("usage") or {}
+                result = {**turn.result, "usage": usage}
+            tokens = ((result or {}).get("usage") or {}).get("total_tokens")
+            if outcome.status != "done":
+                if report:  # it got somewhere before this
+                    outcome.text += f"\n\nBefore that, it reported:\n{report.answer}"
+                    if report.remaining:
+                        outcome.text += f"\n\nStill to do then:\n{bullets(report.remaining)}"
+                outcome.tokens = tokens
+                return outcome, result
+            latest = read_report(outcome.text)
+            if latest is None:  # not in the form asked for: take it as it is
+                outcome.tokens = tokens
+                return outcome, result
+            before = report.remaining if report else None
+            report, thread = latest, result.get("thread") or thread
+            worked = result["edited"] if self.edits else result["steps"]
+            # It may also write files with commands, which shows only in what it says is left.
+            idle = 0 if worked or report.remaining != before else idle + 1
+            if not thread or number == TURNS or (report.remaining and idle >= STUCK):
+                break
+            if report.remaining:
+                left = len(report.remaining)
+                self.progress(f"{label} is going on: {left} part{'s' if left != 1 else ''} left")
+                given, checking = CODEX_CONTINUE.format(left=bullets(report.remaining)), False
+            elif self.edits and (worked or not checking) and not self.untouched(result, number):
+                self.progress(f"{label} is checking its work against the task")
+                given, checking = CODEX_CHECK, True
+            else:
+                break
+            activity.feed(
+                {"step_type": "agent_response", "text_delta": report.answer, "state": "DONE"}
+            )
+            given = given.encode()
+        return self.finished(report, outcome, tokens), result
+
+    @staticmethod
+    def untouched(result: dict, number: int) -> bool:
+        """A first turn that needed no tools at all, such as answering a question."""
+        return number == 1 and not result["steps"]
+
+    def finished(self, report: Report, outcome: Outcome, tokens: int | None) -> Outcome:
+        text = report.answer or f"{self.helper.label} gave no report."
+        if report.blocked:
+            text = f"Could not be done here:\n{bullets(report.blocked)}\n\n{text}"
+        if report.remaining:
+            text = f"Not finished. Still to do:\n{bullets(report.remaining)}\n\n{text}"
+        status = "unfinished" if report.remaining or report.blocked else "done"
+        return Outcome(status, text, tokens=tokens, notices=outcome.notices)
+
+    def turn(
+        self, command: Callable[[], list[str]], given: bytes, activity: Activity
+    ) -> Turn | Outcome:
+        """Start the program once and follow it to its end. An Outcome if it did not start."""
+        label = self.helper.label
+        try:
+            arguments = command()
+        except Unsafe as error:
             return Outcome("failed", f"{label} was not started: {error}.")
         with self._lock:
             if self._ended:
-                activity.discard()
+                if self._process:  # stopped between two turns
+                    return self.stopped(self._ended)
                 return Outcome(self._ended, f"{label} was not started.")
             try:
                 process = subprocess.Popen(  # noqa: S603 - the user's own program, no shell
-                    command,
+                    arguments,
                     cwd=self.folder,
                     env=clean_env(),
                     stdin=subprocess.PIPE,
@@ -397,26 +582,21 @@ class Job:
                     **detached(),
                 )
             except OSError as error:
-                activity.discard()
                 return Outcome("failed", f"{label} could not be started: {error}")
             self._process = process
-        timer = threading.Timer(self.minutes * 60, self._stop, ("timeout",))
-        timer.daemon = True
-        timer.start()
         errors: deque[str] = deque(maxlen=60)
         reader = threading.Thread(target=read_lines, args=(process.stderr, errors), daemon=True)
         reader.start()
 
         try:
             assert process.stdin is not None  # noqa: S101 - set by Popen above
-            process.stdin.write(self.given())
+            process.stdin.write(given)
             process.stdin.close()
         except OSError:
             pass
 
         result, said = None, []
-        assert process.stdout is not None  # noqa: S101 - set by Popen above
-        for raw in process.stdout:
+        for raw in output(process):
             if self.helper is COPILOT:
                 if not said:
                     self.progress(f"{label} is writing")
@@ -442,37 +622,45 @@ class Job:
                 elif step.get("state") == "ACTIVE" and step.get("step_type") == "agent_response":
                     self.progress(f"{label} is writing")
         process.wait()
-        timer.cancel()
-        reader.join(5)
-        activity.finish()
-        with self._lock:
-            ended = self._ended
-            self._ended = self._ended or "ended"
-        if self.helper is AGY:
-            outcome = self.judge(ended, result, said, list(errors), process.returncode)
-        else:
-            outcome = self.judge_plain(ended, result, said, list(errors), process.returncode)
-        outcome.seconds = round(time.monotonic() - started, 1)
-        usage = (result or {}).get("usage")
-        thinking = usage.get("thinking_tokens") if isinstance(usage, dict) else None
-        replied = str((result or {}).get("response") or "").strip() or outcome.text
-        outcome.record = activity.report(
-            label, replied, thinking if isinstance(thinking, int) else None
-        )
-        return outcome
+        reader.join(1)
+        activity.open.clear()  # step numbers start again in the next turn
+        return Turn(result, said, list(errors), process.returncode)
+
+    def stopped(self, why: str) -> Outcome:
+        label = self.helper.label
+        if why == "timeout":
+            minutes = f"{self.minutes:g} minute{'s' if self.minutes != 1 else ''}"
+            return Outcome(
+                "timeout", f"{label} did not finish within {minutes}, so it was stopped."
+            )
+        return Outcome("cancelled", f"{label} was stopped because the task was cancelled.")
 
     def codex_event(self, event: dict, result: dict | None, activity: Activity) -> dict:
         """Follow one of Codex's events. Returns what is known of its result so far."""
-        result = result or {"said": [], "usage": {}, "problem": None}
+        result = result or {
+            "said": [],
+            "usage": {},
+            "problem": None,
+            "thread": None,
+            "steps": 0,  # tools used
+            "edited": 0,  # files changed with its editing tool
+        }
         steps, doing = codex_steps(event)
         for step in steps:
             if step.get("step_type") == "agent_response":
                 result["said"].append(step["text_delta"])
+                if read_report(step["text_delta"]):
+                    continue  # its answer, shown as one
+            elif step.get("state") == "DONE":
+                result["steps"] += 1
+                result["edited"] += step["tool_name"] in CODEX_CHANGE.values()
             if now := activity.feed(step):
                 self.progress(f"{self.helper.label} is {now}")
         if doing and not steps:
             self.progress(f"{self.helper.label} is {doing}")
         kind = event.get("type")
+        if kind == "thread.started" and isinstance(event.get("thread_id"), str):
+            result["thread"] = event["thread_id"]
         if kind == "turn.completed" and isinstance(event.get("usage"), dict):
             usage = event["usage"]
             numbers = [usage.get(k) for k in ("input_tokens", "output_tokens")]
@@ -491,13 +679,8 @@ class Job:
         """Codex and Copilot: an answer, or why there is none."""
         label = self.helper.label
         notices = [line[:300] for line in errors if any(w in line.lower() for w in NOTICE_WORDS)]
-        if ended == "timeout":
-            minutes = f"{self.minutes:g} minute{'s' if self.minutes != 1 else ''}"
-            return Outcome(
-                "timeout", f"{label} did not finish within {minutes}, so it was stopped."
-            )
-        if ended == "cancelled":
-            return Outcome("cancelled", f"{label} was stopped because the task was cancelled.")
+        if ended in ("timeout", "cancelled"):
+            return self.stopped(ended)
         result = result or {}
         usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         tokens = usage.get("total_tokens") if isinstance(usage.get("total_tokens"), int) else None
@@ -506,13 +689,19 @@ class Job:
         last = " ".join(line.strip() for line in errors[-6:] if line.strip())
         if result.get("problem") or (code != 0 and not text):
             why = result.get("problem") or last
-            if any(w in why.lower() for w in ("auth", "sign in", "login", "logged in", "token")):
+            if any(w in why.lower() for w in SIGN_IN_WORDS):
                 return Outcome(
                     "failed",
                     f"{label} is not signed in. Open a terminal, {self.helper.sign_in}, then ask "
                     "again.",
                 )
             said_why = f": {why[:600]}" if why else f" (exit code {code})"
+            if self.helper is CODEX and WRONG_MODEL.search(why):
+                said_why += (
+                    "\nThat model is set by the `model` line in ~/.codex/config.toml. Delete the "
+                    "line and Codex uses the current default for this plan, also when models "
+                    "change. Or run `codex` and type /model to choose one."
+                )
             return Outcome(
                 "failed", f"{label} stopped{said_why}", tokens=tokens, notices=notices[:5]
             )
@@ -526,13 +715,8 @@ class Job:
         label = self.helper.label
         notices = [line[:300] for line in errors if any(w in line.lower() for w in NOTICE_WORDS)]
         notices = notices[:5]
-        if ended == "timeout":
-            minutes = f"{self.minutes:g} minute{'s' if self.minutes != 1 else ''}"
-            return Outcome(
-                "timeout", f"{label} did not finish within {minutes}, so it was stopped."
-            )
-        if ended == "cancelled":
-            return Outcome("cancelled", f"{label} was stopped because the task was cancelled.")
+        if ended in ("timeout", "cancelled"):
+            return self.stopped(ended)
         if result is not None:
             usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
             tokens = usage.get("total_tokens")
@@ -587,6 +771,33 @@ class Job:
         return (
             f"{label} stopped without an answer: it needed to run a command it may not run. {how}"
         )
+
+
+def output(process: subprocess.Popen) -> Iterator[bytes]:
+    """The lines a helper prints, until it exits. Not until its output closes: Codex leaves a
+    setup program behind on Windows that holds the output open for minutes after Codex is done,
+    and that survives stopping Codex."""
+    lines: queue.Queue[bytes | None] = queue.Queue()
+
+    def read() -> None:
+        try:
+            for raw in process.stdout or ():
+                lines.put(raw)
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    while True:
+        exited = process.poll() is not None  # checked first, so its last lines are still read
+        try:
+            raw = lines.get(timeout=1)
+        except queue.Empty:
+            if exited:
+                return
+            continue
+        if raw is None:
+            return
+        yield raw
 
 
 def read_lines(stream, into: deque[str]) -> None:

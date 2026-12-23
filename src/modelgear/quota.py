@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import time
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from modelgear.config import Target
@@ -78,6 +79,7 @@ class Quotas:
         self.windows: dict[str, dict[str, Window]] = {}  # model or "provider:free" -> windows
         self.blocked: dict[str, Short] = {}
         self.free_minute: dict[str, deque[float]] = {}  # provider -> times of free requests
+        self.replied: set[str] = set()  # models that have answered, with or without numbers
         self.hosts: dict[str, str] = {}  # provider -> host, for telling free models apart
 
     def _free_key(self, target: Target) -> str | None:
@@ -90,6 +92,7 @@ class Quotas:
     def heard(self, target: Target, headers) -> None:
         """Read the allowance a provider reports with a reply."""
         now = self.clock()
+        self.replied.add(str(target))
         for what in ("requests", "tokens"):
             left = headers.get(f"x-ratelimit-remaining-{what}")
             if left is None or not str(left).strip().lstrip("-").isdigit():
@@ -191,6 +194,36 @@ class Quotas:
         if tokens and tokens.limit:
             said.append(f"{tokens.limit:,} tokens a minute")
         return "; ".join(said) or None
+
+    def pools(self, targets: Iterable[Target]) -> list[dict]:
+        """Each free allowance once, with the models that draw on it, for the Overview page."""
+        now = self.clock()
+        sharing: dict[str, list[Target]] = {}
+        for target in dict.fromkeys(targets):
+            sharing.setdefault(self._free_key(target) or str(target), []).append(target)
+        found = []
+        for key, members in sharing.items():
+            short = self.short(members[0])
+            found.append(
+                {
+                    "provider": members[0].provider,
+                    "models": [str(target) for target in members],
+                    "windows": [
+                        {
+                            "what": w.what,
+                            "left": w.left if w.resets > now else w.limit,
+                            "limit": w.limit,
+                            "daily": bool(w.per),
+                            "seconds": round(w.resets - now) if w.resets > now else None,
+                        }
+                        for w in self.windows.get(key, {}).values()
+                        if w.limit
+                    ],
+                    "short": short and {"why": short.why, "seconds": round(short.until - now)},
+                    "replied": any(str(target) in self.replied for target in members),
+                }
+            )
+        return found
 
 
 def body_tokens(raw: str) -> int:

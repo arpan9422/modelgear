@@ -70,7 +70,8 @@ class Provider(Strict):
     base_url: str
     # anthropic: requests pass through unchanged. openai: they are translated.
     format: Literal["anthropic", "openai"] = "anthropic"
-    auth: Literal["x-api-key", "bearer", "none"] = "x-api-key"
+    # api-key: the header Azure uses.
+    auth: Literal["x-api-key", "bearer", "api-key", "none"] = "x-api-key"
     key_env: str | None = None
     # What this provider calls each Claude model, when an agent's own choice is sent to it.
     models: dict[str, str] = {}
@@ -107,6 +108,14 @@ class Provider(Strict):
     @property
     def host(self) -> str:
         return urlsplit(self.base_url).hostname or ""
+
+    def key_header(self, key: str) -> dict[str, str]:
+        """How this provider wants to be shown the key."""
+        if self.auth == "none":
+            return {}
+        if self.auth == "bearer":
+            return {"authorization": f"Bearer {key}"}
+        return {self.auth: key}
 
 
 @dataclass(frozen=True)
@@ -175,6 +184,8 @@ class HelperSettings(Strict):
     edits: bool = False  # may it change files in the project
     commands: bool = False  # and run commands, in its own sandbox; needs edits
     minutes: int = Field(20, ge=1, le=240)  # stopped after this long
+    # How long Codex thinks. "own": as set in Codex itself. Other helpers have no such option.
+    effort: Literal["own", "low", "medium", "high"] = "own"
 
 
 class Images(Strict):

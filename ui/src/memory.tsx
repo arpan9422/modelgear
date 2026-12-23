@@ -1,7 +1,8 @@
+import { FolderIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { call } from "./api";
-import { Fault, Heading, useAction } from "./parts";
+import { Fault, Heading, IconButton, useAction } from "./parts";
 
 type Note = {
   id: string;
@@ -36,24 +37,23 @@ export function Memory() {
   return (
     <>
       <Heading name="Memory">
-        Notes about your projects that agents saved for later: decisions,
-        conventions, where things are, commands that work. Claude Code,
-        Antigravity, Codex, Copilot and any agent connected to modelgear's tool
-        server can read them. They stay on this computer.
+        Notes about your projects that agents saved for later, such as decisions
+        and commands that work. Claude Code, Antigravity, Codex, Copilot and any
+        agent connected to modelgear's tool server can read them. They stay on
+        this computer.
       </Heading>
 
       {notes?.length === 0 && (
         <p className="max-w-2xl text-muted-foreground">
-          No notes yet. In Claude Code, ask it to remember something about the
-          project, or it will save notes itself when it learns something worth
-          keeping. Run <code>modelgear attach claude-code</code> first if you
-          have not.
+          No notes yet. Ask Claude Code to remember something about your
+          project. It needs <code>modelgear attach claude-code</code> first.
         </p>
       )}
 
       {[...projects].map(([project, list]) => (
         <section className="mt-6" key={project}>
-          <h2 className="break-all font-semibold text-lg tracking-tight">
+          <h2 className="flex items-center gap-2 break-all font-semibold text-lg tracking-tight">
+            <FolderIcon aria-hidden="true" className="size-4 shrink-0" />
             {project}
           </h2>
           <ul className="mt-2 divide-y rounded-xl bg-card">
@@ -106,7 +106,7 @@ export function Memory() {
                         {note.text}
                       </p>
                       <p className="mt-1 text-muted-foreground text-sm">
-                        Saved by {note.author},{" "}
+                        {note.author},{" "}
                         {new Date(note.updated * 1000).toLocaleDateString(
                           undefined,
                           {
@@ -117,29 +117,25 @@ export function Memory() {
                       </p>
                     </div>
                     <div className="flex gap-1">
-                      <Button
-                        aria-label="Edit this note"
+                      <IconButton
+                        hint="Edit"
+                        icon={PencilIcon}
+                        label="Edit this note"
                         onClick={() =>
                           setEditing({ id: note.id, text: note.text })
                         }
-                        size="sm"
-                        variant="secondary"
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        aria-label="Delete this note"
+                      />
+                      <IconButton
                         disabled={working}
+                        hint="Delete"
+                        icon={Trash2Icon}
+                        label="Delete this note"
                         onClick={() =>
                           run(() =>
                             call(`memory/${note.id}`, "DELETE").then(load),
                           )
                         }
-                        size="sm"
-                        variant="ghost"
-                      >
-                        Delete
-                      </Button>
+                      />
                     </div>
                   </div>
                 )}

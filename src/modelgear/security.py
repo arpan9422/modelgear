@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 from datetime import UTC, datetime, timedelta
 from http.cookies import CookieError, SimpleCookie
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -13,8 +14,13 @@ from starlette.responses import JSONResponse
 from modelgear.config import LOOPBACK
 from modelgear.keys import is_subscription_token
 
+if TYPE_CHECKING:
+    from modelgear.door import Door
+
 OPEN_PATHS = {"/healthz", "/api/hello", "/", "/login"}
 COOKIE = "modelgear"
+# Where a browser signs in, out, or asks whether it is. Anyone may try, but no other page.
+SESSION = "/ui/session"
 
 
 def same(a: str, b: str) -> bool:
@@ -26,7 +32,7 @@ def derive(token: str, purpose: str) -> str:
 
 
 def cookie_value(token: str) -> str:
-    """What a signed-in browser holds. It cannot be turned back into the token."""
+    """What a browser holds until there is a password. It cannot be turned back into the token."""
     return derive(token, "browser")
 
 
@@ -53,10 +59,19 @@ def hostname(value: str) -> str | None:
         return None
 
 
+def cookie_of(headers: Headers) -> str:
+    try:
+        cookie = SimpleCookie(headers.get("cookie", "")).get(COOKIE)
+    except CookieError:
+        return ""
+    return cookie.value if cookie else ""
+
+
 class LocalGuard:
-    def __init__(self, app, token: str) -> None:
+    def __init__(self, app, token: str, door: Door) -> None:
         self.app = app
         self.token = token
+        self.door = door
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "lifespan":
@@ -76,7 +91,7 @@ class LocalGuard:
         if path in OPEN_PATHS or path.startswith("/assets/"):
             return None
         if path.startswith("/ui/"):
-            return self.refuse_page(headers, method)
+            return self.refuse_page(headers, path, method)
 
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         offered = [headers.get("x-api-key", "")]
@@ -97,14 +112,10 @@ class LocalGuard:
             "Wrong or missing modelgear token. Run `modelgear attach claude-code` to reconnect.",
         )
 
-    def refuse_page(self, headers: Headers, method: str) -> JSONResponse | None:
-        """The chat page signs in with a cookie, which works for these paths only."""
-        try:
-            cookie = SimpleCookie(headers.get("cookie", "")).get(COOKIE)
-        except CookieError:
-            cookie = None
-        if cookie is None or not same(cookie.value, cookie_value(self.token)):
-            return error_response(401, "authentication_error", "Run `modelgear chat` to sign in.")
+    def refuse_page(self, headers: Headers, path: str, method: str) -> JSONResponse | None:
+        """The page signs in with a cookie, which works for these paths only."""
+        if path != SESSION and not self.door.admits(cookie_of(headers)):
+            return error_response(401, "authentication_error", "Sign in first.")
         # Browsers share cookies between ports, so another local site could send ours.
         own = f"http://{headers['host']}"
         if method not in ("GET", "HEAD") and headers.get("origin") != own:

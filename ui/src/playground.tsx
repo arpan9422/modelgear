@@ -1,6 +1,13 @@
 import { useChat } from "@ai-sdk/react";
+import {
+  CalculatorIcon,
+  DatabaseIcon,
+  FileTextIcon,
+  MessageCircleQuestionMarkIcon,
+  MessageSquarePlusIcon,
+} from "lucide-react";
 import { DefaultChatTransport } from "ai";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Conversation,
   ConversationContent,
@@ -17,14 +24,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { type ChatMessage, type Mode, problem, type State } from "./api";
 import { GearSwitch } from "./gear-switch";
+import { GroupName } from "./parts";
 import { Turn } from "./turn";
 
 const SAVED = "modelgear-chat";
 const TRY = [
-  { text: "What is a Python decorator?", why: "Small, so it should go light" },
-  { text: "Design a database for a small library", why: "Needs planning, so it should go heavy" },
-  { text: "What is 1499 × 12 plus 18% tax?", why: "Uses the calculator" },
-  { text: "Write a packing list for Goa to goa.md", why: "Creates a file" },
+  { text: "What is a Python decorator?", why: "Should go light", icon: MessageCircleQuestionMarkIcon },
+  { text: "Design a database for a small library", why: "Should go heavy", icon: DatabaseIcon },
+  { text: "What is 1499 × 12 plus 18% tax?", why: "Uses the calculator", icon: CalculatorIcon },
+  { text: "Write a packing list for Goa to goa.md", why: "Creates a file", icon: FileTextIcon },
 ];
 
 type Saved = { id: string; messages: ChatMessage[] };
@@ -130,7 +138,7 @@ function ChatView({
         <header className="flex items-center gap-1 px-4 pt-4 pb-2 sm:px-8">
           <h1 className="mr-auto font-semibold text-xl tracking-tight">Playground</h1>
           <Button disabled={!messages.length} onClick={onNew} size="sm" variant="ghost">
-            New chat
+            <MessageSquarePlusIcon /> New chat
           </Button>
         </header>
 
@@ -221,20 +229,31 @@ function Welcome({ state, say }: { state: State; say: (text: string) => void }) 
         Small questions go light. Hard ones go heavy.
       </h2>
       <p className="mt-4 max-w-md text-muted-foreground">
-        Ask anything and see which model answered, and why. This uses your real providers: light is{" "}
-        <span className="text-light">{first("light")}</span>, heavy is{" "}
-        <span className="text-heavy">{first("heavy")}</span>.
+        This uses your real providers.
       </p>
+      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+        {["light", "heavy"].map((name) => (
+          <Fragment key={name}>
+            <dt>
+              <GroupName name={name} />
+            </dt>
+            <dd className="[overflow-wrap:anywhere]">{first(name)}</dd>
+          </Fragment>
+        ))}
+      </dl>
       <ul className="mt-8 max-w-lg divide-y">
-        {TRY.map(({ text, why }) => (
+        {TRY.map(({ text, why, icon: Icon }) => (
           <li key={text}>
             <button
-              className="flex w-full flex-col py-3 text-left hover:bg-muted sm:-mx-3 sm:rounded-md sm:px-3"
+              className="flex w-full items-center gap-3 py-3 text-left hover:bg-muted sm:-mx-3 sm:rounded-md sm:px-3"
               onClick={() => say(text)}
               type="button"
             >
-              <span className="font-medium">{text}</span>
-              <span className="text-muted-foreground text-sm">{why}</span>
+              <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+              <span>
+                <span className="block font-medium">{text}</span>
+                <span className="block text-muted-foreground text-sm">{why}</span>
+              </span>
             </button>
           </li>
         ))}

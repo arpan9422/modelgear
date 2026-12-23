@@ -304,6 +304,8 @@ class Relay(Response):
         try:
             body = await upstream.aread()
             if upstream.status_code >= 400:
+                if upstream.status_code == 429:
+                    self.health.quotas.refused(attempt.target, body)
                 return upstream.status_code, translate.error(upstream.status_code, body)
             return 200, attempt.reply(body)
         except (httpx.HTTPError, ValueError) as error:

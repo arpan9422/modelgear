@@ -511,7 +511,9 @@ def other(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_HELPER_LOG", str(log))
     real = Job.command
     monkeypatch.setattr(
-        Job, "command", lambda self: [sys.executable, str(FAKE_HELPER), *real(self)[1:]]
+        Job,
+        "command",
+        lambda self, *thread: [sys.executable, str(FAKE_HELPER), *real(self, *thread)[1:]],
     )
     (tmp_path / "project").mkdir()
     return lambda: json.loads(log.read_text("utf-8"))
@@ -532,16 +534,24 @@ def run_other(tmp_path, helper, task=TRICKY, *, edits=False, commands=False, pro
 
 def test_codex_gets_the_task_on_standard_input_in_a_read_only_sandbox(tmp_path, other):
     outcome = run_other(tmp_path, helpers.CODEX)
-    assert outcome.status == "done" and outcome.text == f"Codex did: {TRICKY}"
+    assert outcome.status == "done" and outcome.text.startswith(f"Codex did: {TRICKY}")
     assert outcome.tokens == 1050
     argv = other()["argv"]
-    assert argv == ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-"]
-    assert other()["stdin"] == TRICKY
+    assert argv[0] == "exec" and argv[-1] == "-" and 'sandbox_mode="read-only"' in argv
+    assert not any(TRICKY in arg or "bypass" in arg for arg in argv)
+    assert other()["stdin"] == f"{TRICKY}\n\n{helpers.CODEX_NOTE} {helpers.CODEX_ANSWER}"
+
+
+def test_codex_is_never_left_asking_for_approval(tmp_path, other):
+    run_other(tmp_path, helpers.CODEX, "x", edits=True)
+    argv = other()["argv"]
+    assert argv[argv.index("-c") + 1] == 'approval_policy="never"'
+    assert 'sandbox_mode="workspace-write"' in argv  # still in its sandbox
 
 
 def test_codex_may_write_only_inside_its_sandbox(tmp_path, other):
     run_other(tmp_path, helpers.CODEX, "x", edits=True)
-    assert other()["argv"][4] == "workspace-write"
+    assert 'sandbox_mode="workspace-write"' in other()["argv"]
 
 
 def test_codex_work_is_recorded(tmp_path, other, monkeypatch):
@@ -619,3 +629,106 @@ def test_each_helper_says_what_it_may_do():
     assert "sandbox" in helpers.allowed(helpers.CODEX, True, False)
     assert "no sandbox" in helpers.allowed(helpers.COPILOT, True, True)
     assert "not run commands" in helpers.allowed(helpers.COPILOT, True, False)
+
+
+@pytest.mark.parametrize("helper", [helpers.CODEX, helpers.COPILOT], ids=lambda h: h.name)
+def test_a_program_left_behind_does_not_keep_the_task_waiting(tmp_path, other, monkeypatch, helper):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "linger")
+    started = time.monotonic()
+    outcome = run_other(tmp_path, helper, "x")
+    assert outcome.status == "done" and "did: x" in outcome.text
+    assert time.monotonic() - started < 15
+
+
+def test_a_model_the_plan_does_not_allow_is_explained(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "badmodel")
+    outcome = run_other(tmp_path, helpers.CODEX, "x")
+    assert outcome.status == "failed" and "'gpt-old' model is not supported" in outcome.text
+    assert "config.toml" in outcome.text
+
+
+# --- keeping Codex going until the work is finished ---
+
+
+def starts(tmp_path) -> list[dict]:
+    log = tmp_path / "helper.jsonl"
+    return [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+
+
+def test_codex_goes_on_in_the_same_session_until_nothing_is_left(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "early")
+    seen = []
+    outcome = run_other(tmp_path, helpers.CODEX, "write 3", edits=True, progress=seen.append)
+    assert outcome.status == "done" and outcome.text == "All three parts are written."
+    assert all((tmp_path / "project" / f"part{n}.txt").exists() for n in (1, 2, 3))
+    first, *later = starts(tmp_path)
+    assert "resume" not in first["argv"]
+    for start in later:
+        assert start["argv"][:2] == ["exec", "resume"] and start["argv"][-2:] == ["t1", "-"]
+        # A session that goes on forgets these, so they are given again.
+        assert 'sandbox_mode="workspace-write"' in start["argv"]
+        assert 'approval_policy="never"' in start["argv"]
+    assert "- part 2\n- part 3" in later[0]["stdin"]
+    assert "Codex is going on: 2 parts left" in seen
+    assert outcome.tokens == 100 * len(starts(tmp_path)) + len(starts(tmp_path))  # not added up
+    assert "> Wrote part 1." in outcome.record and '"remaining"' not in outcome.record
+
+
+def test_a_claim_to_be_done_is_checked_until_nothing_changes(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "claims")
+    outcome = run_other(tmp_path, helpers.CODEX, "write 3", edits=True)
+    assert outcome.status == "done"
+    assert (tmp_path / "project" / "part3.txt").exists()
+    given = [start["stdin"] for start in starts(tmp_path)]
+    assert len(given) == 4 and all(helpers.CODEX_CHECK == g for g in given[1:])
+
+
+def test_codex_that_gets_nowhere_is_stopped_and_called_unfinished(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "stuck")
+    outcome = run_other(tmp_path, helpers.CODEX, "x", edits=True)
+    assert outcome.status == "unfinished" and len(starts(tmp_path)) == helpers.STUCK + 1
+    assert outcome.text.startswith("Not finished. Still to do:\n- write the code")
+
+
+def test_what_the_sandbox_blocks_is_not_called_done(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "blocked")
+    outcome = run_other(tmp_path, helpers.CODEX, "x", edits=True)
+    assert outcome.status == "unfinished"
+    assert "Could not be done here:\n- push to the server: no internet" in outcome.text
+
+
+def test_a_failure_later_on_keeps_what_was_reported(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "breaks")
+    outcome = run_other(tmp_path, helpers.CODEX, "x", edits=True)
+    assert outcome.status == "failed" and "usage limit reached" in outcome.text
+    assert "Wrote part 1." in outcome.text and "- part 2" in outcome.text
+
+
+@pytest.mark.parametrize(("mode", "edits"), [("question", True), ("claims", False)])
+def test_answers_and_reading_tasks_are_not_checked_again(tmp_path, other, monkeypatch, mode, edits):
+    monkeypatch.setenv("FAKE_HELPER_MODE", mode)
+    outcome = run_other(tmp_path, helpers.CODEX, "what is this?", edits=edits)
+    assert outcome.status == "done" and len(starts(tmp_path)) == 1
+
+
+def test_cancelling_between_turns_starts_nothing_more(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "early")
+    job = Job(helpers.CODEX, "codex", "x", tmp_path / "project", edits=True, minutes=1)
+    job.progress = lambda text: job.cancel() if "going on" in text else None
+    outcome = job.run()
+    assert outcome.status == "cancelled" and len(starts(tmp_path)) == 1
+    assert "Wrote part 1." in outcome.text
+
+
+def test_codex_thinks_as_long_as_the_setting_says(tmp_path, other):
+    run_other(tmp_path, helpers.CODEX, "x")
+    assert not any("effort" in arg for arg in other()["argv"])
+    folder = tmp_path / "project"
+    Job(helpers.CODEX, "codex", "x", folder, edits=False, minutes=1, effort="high").run()
+    assert 'model_reasoning_effort="high"' in other()["argv"]
+
+
+def test_files_written_with_commands_count_as_getting_on(tmp_path, other, monkeypatch):
+    monkeypatch.setenv("FAKE_HELPER_MODE", "shell")
+    outcome = run_other(tmp_path, helpers.CODEX, "write 6", edits=True)
+    assert outcome.status == "done" and (tmp_path / "project" / "part6.txt").exists()

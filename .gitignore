@@ -13,3 +13,4 @@ dist/
 ui/node_modules/
 ui/.npm-cache/
 ui/*.log
+*.tsbuildinfo

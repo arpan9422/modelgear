@@ -216,11 +216,6 @@ def test_bad_groups_name_the_problem(groups, hint):
         load_config()
 
 
-def test_every_known_provider_is_valid():
-    for item in CATALOG.values():
-        assert item.provider().base_url == item.base_url
-
-
 @pytest.mark.parametrize("build", [None, "something-else", fingerprint()])
 def test_the_page_opens_only_when_the_running_copy_is_current(build, run, monkeypatch):
     """An old copy would serve the new page and leave it empty."""

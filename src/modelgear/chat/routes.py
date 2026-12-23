@@ -5,20 +5,29 @@ from __future__ import annotations
 import json
 import logging
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Literal
 
 import anyio
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from modelgear.chat.agent import Agent, Chat, ChatError
 from modelgear.chat.tools import Workspace
-from modelgear.config import home
+from modelgear.config import ConfigError, home
 from modelgear.control import Control
-from modelgear.security import COOKIE, cookie_value, error_response, login_codes, same
+from modelgear.door import STAY, Door, Refused, Wait
+from modelgear.security import (
+    COOKIE,
+    SESSION,
+    cookie_of,
+    cookie_value,
+    error_response,
+    login_codes,
+    same,
+)
 
 log = logging.getLogger("modelgear")
 
@@ -51,6 +60,14 @@ class ChatRequest(BaseModel):
     id: str = Field(pattern=r"^[\w-]{1,64}$")
     messages: list[Message] = Field(min_length=1, max_length=1000)
     mode: Literal["auto", "heavy", "light"] = "auto"
+
+
+class SignIn(BaseModel):
+    password: str = Field(max_length=1000)
+
+
+class NewPassword(SignIn):
+    current: str | None = Field(None, max_length=1000)
 
 
 class Events(Response):
@@ -97,7 +114,7 @@ class Events(Response):
             self.chat.busy = False
 
 
-def chat_routes(control: Control, token: str) -> APIRouter:
+def chat_routes(control: Control, token: str, door: Door) -> APIRouter:
     routes = APIRouter()
     chats: OrderedDict[str, Chat] = OrderedDict()
     workspace = Workspace(home() / "workspace")
@@ -127,14 +144,47 @@ def chat_routes(control: Control, token: str) -> APIRouter:
         # Named here because Windows can map .js to the wrong type.
         return FileResponse(path, media_type=TYPES.get(path.suffix), headers=headers)
 
+    def give(response: Response, cookie: str) -> Response:
+        response.set_cookie(COOKIE, cookie, httponly=True, samesite="strict", max_age=STAY)
+        return response
+
+    def with_cookie(work: Callable[[], str]) -> Response:
+        try:
+            return give(JSONResponse({"password": True, "signedIn": True}), work())
+        except Wait as error:
+            return error_response(429, "rate_limit_error", str(error))
+        except (Refused, ConfigError) as error:
+            return error_response(403, "permission_error", str(error))
+
     @routes.get("/login")
     def login(code: str = "", page: str = "") -> Response:
+        """The link from `modelgear ui`. It lets the person in to choose a password, and once
+        there is one, the page asks for it instead."""
         response = RedirectResponse(f"/#{page}" if page.isalpha() else "/", 303)
-        if any(same(code, valid) for valid in login_codes(token)):
-            response.set_cookie(
-                COOKIE, cookie_value(token), httponly=True, samesite="strict", max_age=30 * 86400
-            )
+        if not door.has_password and any(same(code, valid) for valid in login_codes(token)):
+            give(response, cookie_value(token))
         return response
+
+    @routes.get(SESSION)
+    def session(request: Request) -> dict:
+        signed_in = door.admits(cookie_of(request.headers))
+        return {"password": door.has_password, "signedIn": signed_in}
+
+    # Checking a password takes a moment, so these run beside the router's own work.
+    @routes.post(SESSION, response_model=None)
+    def sign_in(data: SignIn) -> Response:
+        return with_cookie(lambda: door.sign_in(data.password))
+
+    @routes.delete(SESSION, response_model=None)
+    def sign_out(request: Request) -> Response:
+        door.sign_out(cookie_of(request.headers))
+        response = JSONResponse({"password": door.has_password, "signedIn": False})
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict")
+        return response
+
+    @routes.put("/ui/password", response_model=None)
+    def set_password(data: NewPassword) -> Response:
+        return with_cookie(lambda: door.set_password(data.password, data.current))
 
     @routes.post("/ui/api/chat", response_model=None)
     async def chat(data: ChatRequest, request: Request) -> Response:

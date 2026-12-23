@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "description": "The full answer or report for the person who gave the task."
+    },
+    "remaining": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Every part of the task that is not done yet and that you could still do. Empty only when all of it is done."
+    },
+    "blocked": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Parts of the task that cannot be done here, such as steps the sandbox refuses, each with the reason."
+    }
+  },
+  "required": ["answer", "remaining", "blocked"],
+  "additionalProperties": false
+}

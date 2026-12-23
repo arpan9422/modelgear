@@ -1,35 +1,78 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  BoxesIcon,
+  KeyRoundIcon,
+  LogOutIcon,
+  type LucideIcon,
+  MessageSquareIcon,
+  NotebookTextIcon,
+  PlugIcon,
+  RouteIcon,
+  ScrollTextIcon,
+  TagsIcon,
+} from "lucide-react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { call, type PageProps, SignedOut, type State } from "./api";
+import { call, type PageProps, type Session, SignedOut, type State, session } from "./api";
+import { ChangePassword, Door } from "./door";
 import { Memory } from "./memory";
 import { Models } from "./models";
 import { Overview } from "./overview";
-import { Playground } from "./playground";
+import { IconButton, Mark, Popup } from "./parts";
 import { Providers } from "./providers";
 import { Requests } from "./requests";
 import { Tasks } from "./tasks";
 
-const PAGES = {
-  overview: "Overview",
-  providers: "Providers",
-  models: "Models",
-  tasks: "Tasks",
-  memory: "Memory",
-  requests: "Requests",
-  playground: "Playground",
-};
-type Page = keyof typeof PAGES;
+// Most of the page's weight: it draws code, tables and diagrams.
+const Playground = lazy(async () => ({ default: (await import("./playground")).Playground }));
 
-const pageNow = (): Page => {
+const PAGES: Record<string, { label: string; icon: LucideIcon }> = {
+  overview: { label: "Overview", icon: RouteIcon },
+  providers: { label: "Providers", icon: PlugIcon },
+  models: { label: "Models", icon: BoxesIcon },
+  tasks: { label: "Tasks", icon: TagsIcon },
+  memory: { label: "Memory", icon: NotebookTextIcon },
+  requests: { label: "Requests", icon: ScrollTextIcon },
+  playground: { label: "Playground", icon: MessageSquareIcon },
+};
+
+const pageNow = () => {
   const name = location.hash.slice(1);
-  return name in PAGES ? (name as Page) : "overview";
+  return Object.hasOwn(PAGES, name) ? name : "overview";
 };
 
+/** Shows the sign-in page until this browser may see the rest. */
 export function App() {
+  const [now, setNow] = useState<Session | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const look = useCallback(async () => {
+    try {
+      setNow(await session());
+      setTrouble(null);
+    } catch (error) {
+      setTrouble((error as Error).message);
+    }
+  }, []);
+  useEffect(() => void look(), [look]);
+
+  if (!now) {
+    return trouble ? (
+      <Notice title="Can't reach modelgear">
+        {trouble}
+        <Button className="mt-4" onClick={look}>
+          Try again
+        </Button>
+      </Notice>
+    ) : null;
+  }
+  if (!now.signedIn || !now.password) return <Door now={now} onChange={setNow} />;
+  return <Inside onLeave={look} />;
+}
+
+function Inside({ onLeave }: { onLeave: () => Promise<void> }) {
   const [state, setState] = useState<State | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const [signedOut, setSignedOut] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [page, setPage] = useState(pageNow);
   // Kept once opened, so a reply goes on while you look at another page.
   const [chatOpened, setChatOpened] = useState(page === "playground");
@@ -38,12 +81,11 @@ export function App() {
     try {
       setState(await call<State>("state"));
       setTrouble(null);
-      setSignedOut(false);
     } catch (error) {
-      if (error instanceof SignedOut) setSignedOut(true);
+      if (error instanceof SignedOut) void onLeave();
       else setTrouble((error as Error).message);
     }
-  }, []);
+  }, [onLeave]);
 
   useEffect(() => {
     void refresh();
@@ -61,7 +103,7 @@ export function App() {
   }, [refresh]);
 
   useEffect(() => {
-    document.title = `${PAGES[page]} - modelgear`;
+    document.title = `${PAGES[page].label} - modelgear`;
   }, [page]);
 
   const change = useCallback(
@@ -73,17 +115,16 @@ export function App() {
     [],
   );
 
-  if (signedOut) {
-    return (
-      <Notice title="Open this page from modelgear">
-        Run this in the modelgear folder. It opens the page signed in to your
-        copy.
-        <code className="mt-4 block rounded-md bg-muted px-3 py-2 text-foreground">
-          uv run modelgear ui
-        </code>
-      </Notice>
-    );
-  }
+  const leave = async () => {
+    try {
+      await session("session", "DELETE", {});
+      sessionStorage.clear(); // the Playground's last chat
+      await onLeave();
+    } catch (error) {
+      setTrouble((error as Error).message);
+    }
+  };
+
   if (!state) {
     return trouble ? (
       <Notice title="Can't reach modelgear">
@@ -98,29 +139,56 @@ export function App() {
   const props: PageProps = { state, change };
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <nav
-        aria-label="Pages"
-        className="grid shrink-0 grid-cols-3 gap-1 border-b px-3 py-2 text-center sm:flex sm:items-center md:w-52 md:flex-col md:items-stretch md:border-r md:text-left md:border-b-0 md:px-3 md:py-5"
-      >
-        <p className="mr-3 hidden font-semibold text-lg tracking-tight sm:block md:mr-0 md:mb-4 md:px-3">
-          modelgear
-        </p>
-        {Object.entries(PAGES).map(([name, label]) => (
-          <a
-            aria-current={page === name ? "page" : undefined}
-            className={cn(
-              "rounded-md px-3 py-1.5",
-              page === name
-                ? "bg-primary font-medium text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-            href={`#${name}`}
-            key={name}
+      <div className="flex shrink-0 flex-col border-b md:w-52 md:border-r md:border-b-0">
+        <div className="order-1 flex items-center gap-2 px-4 pt-3 md:px-6 md:pt-5 md:pb-4">
+          <Mark />
+          <p className="mr-auto font-semibold text-lg tracking-tight">modelgear</p>
+          <span className="flex md:hidden">
+            <IconButton icon={KeyRoundIcon} label="Change password" onClick={() => setChanging(true)} />
+            <IconButton icon={LogOutIcon} label="Log out" onClick={leave} />
+          </span>
+        </div>
+        <nav
+          aria-label="Pages"
+          className="order-2 grid grid-cols-4 gap-1 px-2 py-2 sm:grid-cols-7 md:flex md:flex-1 md:flex-col md:px-3 md:py-0"
+        >
+          {Object.entries(PAGES).map(([name, { label, icon: Icon }]) => (
+            <a
+              aria-current={page === name ? "page" : undefined}
+              className={cn(
+                "flex flex-col items-center gap-0.5 rounded-md px-1 py-1.5 text-xs md:flex-row md:gap-2.5 md:px-3 md:text-base",
+                page === name
+                  ? "bg-primary font-medium text-primary-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+              href={`#${name}`}
+              key={name}
+            >
+              <Icon aria-hidden="true" className="size-[1.125rem] shrink-0" />
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="order-3 hidden flex-col px-3 py-4 md:flex">
+          <Button
+            className="justify-start gap-2.5 px-3! font-normal text-base text-muted-foreground"
+            onClick={() => setChanging(true)}
+            variant="ghost"
           >
-            {label}
-          </a>
-        ))}
-      </nav>
+            <KeyRoundIcon /> Password
+          </Button>
+          <Button
+            className="justify-start gap-2.5 px-3! font-normal text-base text-muted-foreground"
+            onClick={leave}
+            variant="ghost"
+          >
+            <LogOutIcon /> Log out
+          </Button>
+        </div>
+      </div>
+      <Popup onClose={() => setChanging(false)} open={changing}>
+        <ChangePassword onDone={() => setChanging(false)} />
+      </Popup>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {trouble && (
           <p
@@ -134,11 +202,13 @@ export function App() {
           <div
             className={cn("min-h-0 flex-1", page !== "playground" && "hidden")}
           >
-            <Playground state={state} />
+            <Suspense>
+              <Playground state={state} />
+            </Suspense>
           </div>
         )}
         {page !== "playground" && (
-          <main className="min-h-0 flex-1 overflow-y-auto" key={page}>
+          <main className="relative min-h-0 flex-1 overflow-y-auto" key={page}>
             <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
               {page === "overview" && <Overview {...props} />}
               {page === "providers" && <Providers {...props} />}
@@ -159,7 +229,7 @@ function Notice({
   children,
 }: {
   title: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <main className="mx-auto flex h-full max-w-md flex-col justify-center p-6">

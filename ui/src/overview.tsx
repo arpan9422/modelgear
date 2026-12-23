@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, CopyIcon, PlugIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -11,13 +11,14 @@ import {
   modelName,
   type PageProps,
   type State,
-  title,
   type Total,
   tone,
   type Tried,
 } from "./api";
 import { Live } from "./live";
-import { Fault, Heading, TryIt, useAction } from "./parts";
+import { Logo } from "./logos";
+import { Fault, GroupName, Heading, Info, Part, TryIt, useAction } from "./parts";
+import { FreeQuota } from "./quota";
 
 export function Overview({ state, change }: PageProps) {
   const [tried, setTried] = useState<Tried | null>(null);
@@ -40,15 +41,15 @@ export function Overview({ state, change }: PageProps) {
 
   return (
     <>
-      <Heading name="Where your requests go">
+      <Heading name="Overview">
         Each new task is judged on this computer, then sent to the group of
         models that suits it.
       </Heading>
 
       {unready.length > 0 && (
-        <p className="mb-6 rounded-lg bg-card px-4 py-3">
-          {unready.map((provider) => provider.label).join(" and ")} needs an API
-          key before it can answer.{" "}
+        <p className="mb-6 flex flex-wrap items-center gap-x-2 rounded-lg bg-card px-4 py-3">
+          <CircleAlertIcon aria-hidden="true" className="size-4 text-destructive" />
+          No key yet for {unready.map((provider) => provider.label).join(", ")}.
           <a className="underline underline-offset-4" href="#providers">
             Add a key
           </a>
@@ -56,6 +57,8 @@ export function Overview({ state, change }: PageProps) {
       )}
 
       <Live change={change} state={state} />
+
+      <FreeQuota state={state} />
 
       <TryIt onResult={setTried} />
 
@@ -82,12 +85,15 @@ export function Overview({ state, change }: PageProps) {
         >
           <Switch.Thumb className="block size-5 rounded-full bg-card transition-transform data-[state=checked]:translate-x-4" />
         </Switch.Root>
-        <label htmlFor="routing">Route automatically</label>
-        <span className="text-muted-foreground text-sm">
-          {state.routing
-            ? JUDGES[state.classifier]
-            : "Everything goes to heavy."}
+        <span className="flex items-center gap-1">
+          <label htmlFor="routing">Route automatically</label>
+          <Info about="routing">{JUDGES[state.classifier]}</Info>
         </span>
+        {!state.routing && (
+          <span className="text-muted-foreground text-sm">
+            Everything goes to heavy.
+          </span>
+        )}
         <Fault>{fault}</Fault>
       </div>
 
@@ -116,6 +122,7 @@ function Line({
 }) {
   const colour = tone(group.name);
   const tasks = state.tasks.filter((task) => task.group === group.name);
+  const pooled = new Set(state.free.flatMap((pool) => pool.models)); // shown under Free quota
   const own = !["light", "heavy"].includes(group.name);
   return (
     <div
@@ -127,7 +134,7 @@ function Line({
     >
       <ul>
         {group.name === "light" && <li>Small, clear tasks</li>}
-        {group.name === "heavy" && <li>Hard tasks, and anything unclear</li>}
+        {group.name === "heavy" && <li>Hard or unclear tasks</li>}
         {tasks.map((task) => (
           <li key={task.name}>
             Your{" "}
@@ -171,18 +178,23 @@ function Line({
           )}
           href="#models"
         >
-          {title(group.name)}
+          <GroupName name={group.name} />
         </a>
       </div>
 
       <ol className="min-w-0 space-y-1">
         {group.models.map((model, index) => (
-          <li className="flex items-baseline gap-2" key={model.id}>
-            <span className="w-4 shrink-0 text-muted-foreground tabular-nums">
-              {group.use === "order" && group.models.length > 1
-                ? index + 1
-                : ""}
-            </span>
+          <li className="flex items-start gap-3 py-0.5" key={model.id}>
+            {group.use === "order" && group.models.length > 1 && (
+              <span className="w-3 shrink-0 pt-1 text-muted-foreground tabular-nums">
+                {index + 1}
+              </span>
+            )}
+            <Logo
+              className="size-8"
+              label={labelOf(state, model.provider)}
+              name={model.provider}
+            />
             <span className="min-w-0">
               <span className="break-words [overflow-wrap:anywhere]">
                 {modelName(model.model)}
@@ -190,21 +202,13 @@ function Line({
               <span className="text-muted-foreground text-sm">
                 {labelOf(state, model.provider)}
               </span>
-              <Condition model={model} />
+              <Condition model={pooled.has(model.id) ? { ...model, allowance: null } : model} />
               <span className="block text-muted-foreground text-sm tabular-nums">
                 {count(totals, group.name, model)}
               </span>
             </span>
           </li>
         ))}
-        {(group.use === "turns" || group.name !== "heavy") && (
-          <li className="pl-6 text-muted-foreground text-sm">
-            {group.use === "turns" &&
-              group.models.length > 1 &&
-              "New chats take turns. "}
-            {group.name !== "heavy" && "If all fail, heavy answers."}
-          </li>
-        )}
       </ol>
     </div>
   );
@@ -239,7 +243,9 @@ const WHY: Record<number, string> = {
 export function Condition({ model }: { model: GroupModel }) {
   if (!model.ready)
     return (
-      <span className="block text-destructive text-sm">Needs an API key</span>
+      <span className="flex items-center gap-1 text-destructive text-sm">
+        <CircleAlertIcon aria-hidden="true" className="size-3.5" /> Needs a key
+      </span>
     );
   if (!model.resting)
     return model.allowance ? (
@@ -250,16 +256,14 @@ export function Condition({ model }: { model: GroupModel }) {
   const { status, seconds, why } = model.resting;
   return (
     <span className="block text-destructive text-sm">
+      <ClockIcon aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
       {why
         ? `Passed over: ${why}`
         : WHY[status]
           ? `This model ${WHY[status]}`
           : `Answered with error ${status}`}
       . Next try in{" "}
-      {seconds > 90
-        ? `${Math.round(seconds / 60)} minutes`
-        : `${seconds} seconds`}
-      .
+      {seconds > 90 ? `${Math.round(seconds / 60)} min` : `${seconds} s`}.
     </span>
   );
 }
@@ -267,39 +271,59 @@ export function Condition({ model }: { model: GroupModel }) {
 function Connect({ state }: { state: State }) {
   return (
     <section className="mt-12">
-      <h2 className="font-semibold text-xl tracking-tight">
-        Connect your tools
-      </h2>
-      <div className="mt-4 grid gap-x-10 gap-y-6 md:grid-cols-2">
-        <div>
-          <h3 className="font-medium">Claude Code</h3>
-          <p className="mt-1 text-muted-foreground">
-            {state.claudeCode
-              ? "Connected. Its requests are routed like the ones above."
-              : "Run this in the modelgear folder. It shows what will change and asks first."}
-          </p>
-          {!state.claudeCode && (
+      <Part name="Connect your tools" />
+      <ul className="mt-3 divide-y rounded-xl bg-card px-5">
+        <li className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center">
+          <div className="flex items-center gap-3">
+            <Logo label="Claude Code" name="anthropic" />
+            <h3 className="flex items-center gap-1 font-medium">
+              Claude Code
+              <Info about="connecting Claude Code">
+                {state.claudeCode
+                  ? "Its requests are routed like the ones above. To stop, run: modelgear detach claude-code"
+                  : "Run this in the modelgear folder. It shows what will change and asks first."}
+              </Info>
+            </h3>
+          </div>
+          {state.claudeCode ? (
+            <p className="flex items-center gap-1.5">
+              <CircleCheckIcon aria-hidden="true" className="size-4" /> Connected
+            </p>
+          ) : (
             <Copy text="uv run modelgear attach claude-code" />
           )}
-        </div>
-        <div>
-          <h3 className="font-medium">
-            Any tool that speaks the Anthropic format
-          </h3>
-          <p className="mt-1 text-muted-foreground">
-            Give it this address, and the local key as its API key. The local
-            key works only on this computer.
-          </p>
-          <Copy text={location.origin} />
-          <Copy
-            hidden
-            label="Copy local key"
-            text={async () =>
-              (await call<{ token: string }>("token", "POST", {})).token
-            }
-          />
-        </div>
-      </div>
+        </li>
+        <li className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"
+            >
+              <PlugIcon className="size-5" />
+            </span>
+            <h3 className="flex items-center gap-1 font-medium">
+              Any other tool
+              <Info about="connecting other tools">
+                It has to speak the Anthropic format. Give it this address, and
+                the local key as its API key. That key works only on this
+                computer.
+              </Info>
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 basis-52">
+              <Copy text={location.origin} />
+            </div>
+            <Copy
+              hidden
+              label="Copy local key"
+              text={async () =>
+                (await call<{ token: string }>("token", "POST", {})).token
+              }
+            />
+          </div>
+        </li>
+      </ul>
     </section>
   );
 }
@@ -326,7 +350,7 @@ function Copy({
   const Icon = copied ? CheckIcon : CopyIcon;
   if (hidden) {
     return (
-      <div className="mt-2">
+      <div>
         <Button onClick={copy} size="sm" variant="secondary">
           <Icon /> {copied ? "Copied" : label}
         </Button>
@@ -335,7 +359,7 @@ function Copy({
     );
   }
   return (
-    <div className="mt-2 flex items-center gap-2 rounded-md bg-muted py-1 pr-1 pl-3">
+    <div className="flex items-center gap-2 rounded-md bg-muted py-1 pr-1 pl-3">
       <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 text-sm">
         {text as string}
       </code>

@@ -206,6 +206,7 @@ class Server:
             edits=edits,
             commands=settings.commands,
             minutes=settings.minutes,
+            effort=settings.effort,
             progress=report,
         )
         self.jobs[id] = job
@@ -327,6 +328,11 @@ def tool(helper: Helper, settings: HelperSettings) -> dict:
         edits += " Without can_edit, it can only read."
     else:
         edits = "Changing files is turned off in modelgear's settings, so it can only read."
+    if helper.always_sandboxed and os.name == "nt":
+        edits += (
+            f" The first task in a project can spend several minutes setting up {label}'s sandbox: "
+            "that is normal, not a hang."
+        )
     return {
         "name": helper.name,
         "title": f"Ask {label}",
@@ -367,7 +373,7 @@ def answer(helper: Helper, outcome: Outcome) -> str:
         text += "\n\nRefused during this run:\n" + "\n".join(f"- {n}" for n in outcome.notices)
     if outcome.record:
         text += "\n\n" + outcome.record
-    if outcome.status in ("done", "failed", "timeout") and outcome.seconds:
+    if outcome.status in ("done", "unfinished", "failed", "timeout") and outcome.seconds:
         used = f" and used {outcome.tokens:,} tokens" if outcome.tokens else ""
         text += (
             f"\n\n({helper.label} took {outcome.seconds:g} s{used}, "

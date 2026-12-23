@@ -1,5 +1,16 @@
+import {
+  BrainIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ExternalLinkIcon,
+  FilePenIcon,
+  HistoryIcon,
+  TerminalIcon,
+  TimerIcon,
+} from "lucide-react";
 import type { Helper, HelperRun, PageProps } from "./api";
-import { Choose, Fault, useAction } from "./parts";
+import { Logo } from "./logos";
+import { Choose, Fault, Info, Part, useAction } from "./parts";
 
 const LIMITS = [10, 20, 40, 60, 120];
 
@@ -7,16 +18,17 @@ const LIMITS = [10, 20, 40, 60, 120];
 export function Helpers({ state, change }: PageProps) {
   return (
     <section aria-labelledby="helpers" className="mt-10">
-      <h2 className="font-semibold text-xl tracking-tight" id="helpers">
-        Helpers
-      </h2>
-      <p className="mt-2 max-w-2xl text-muted-foreground">
-        Claude Code can hand a whole task to another company's agent, which does
-        it on your own plan with that company and sends back the answer.
-        modelgear only starts that agent's official program. It never sees the
-        agent's sign-in, and never uses it as a model.
-      </p>
-      <ul className="mt-4 divide-y rounded-xl bg-card px-5">
+      <Part id="helpers" name="Helpers">
+        <p>
+          Claude Code can hand a whole task to another company's agent, which
+          does it on your own plan with that company.
+        </p>
+        <p>
+          modelgear only starts its official program. It never sees the sign-in,
+          and never uses it as a model.
+        </p>
+      </Part>
+      <ul className="mt-3 divide-y rounded-xl bg-card px-5">
         {state.helpers.map((helper) => (
           <Row change={change} helper={helper} key={helper.name} />
         ))}
@@ -34,24 +46,50 @@ function Row({
 }) {
   const { working, fault, run } = useAction();
   const save = (
-    body: Partial<Pick<Helper, "edits" | "commands" | "minutes">>,
+    body: Partial<Pick<Helper, "edits" | "commands" | "minutes" | "effort">>,
   ) => void run(() => change(`helpers/${helper.name}`, "PUT", body));
   const command = `/${helper.name}`;
 
   return (
     <li className="py-4">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3 className="font-medium">{helper.label}</h3>
-        <span className="text-muted-foreground text-sm">
-          by {helper.company}
-        </span>
+      <div className="flex items-center gap-3">
+        <Logo label={helper.label} name={helper.name} />
+        <div className="mr-auto min-w-0">
+          <h3 className="flex items-center gap-1 font-medium">
+            {helper.label}
+            <Info about={helper.label}>
+              <p>
+                It uses your {helper.label} plan, and the files it reads are sent
+                to {helper.company}.
+              </p>
+              {helper.installed && <p>{helper.allowed}</p>}
+            </Info>
+          </h3>
+          <p className="flex items-center gap-1 text-sm">
+            {helper.installed && helper.connected ? (
+              <CircleCheckIcon aria-hidden="true" className="size-3.5" />
+            ) : (
+              <CircleAlertIcon aria-hidden="true" className="size-3.5" />
+            )}
+            {!helper.installed
+              ? "Not installed"
+              : helper.connected
+                ? "Ready"
+                : "Not in Claude Code yet"}
+          </p>
+        </div>
+        <a
+          className="inline-flex items-center gap-1 text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
+          href={helper.rules}
+          rel="noreferrer"
+          target="_blank"
+        >
+          Terms <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+        </a>
       </div>
-      <p className="mt-1 max-w-2xl text-sm">
+      <p className="mt-2 max-w-2xl text-sm">
         {!helper.installed ? (
           <>
-            <span className="text-destructive">
-              Not installed on this computer.
-            </span>{" "}
             <a
               className="underline underline-offset-2"
               href={helper.install}
@@ -65,27 +103,14 @@ function Row({
           </>
         ) : helper.connected ? (
           <>
-            Ready in Claude Code. Type <code>{command}</code> and a task, or ask
-            Claude to hand a task to {helper.label}.
+            In Claude Code, type <code>{command}</code> and a task.
           </>
         ) : (
           <>
-            Installed. Run <code>modelgear attach claude-code</code> to add{" "}
-            <code>{command}</code> to Claude Code.
+            Run <code>modelgear attach claude-code</code> to add{" "}
+            <code>{command}</code>.
           </>
         )}
-      </p>
-      <p className="mt-1 max-w-2xl text-muted-foreground text-sm">
-        It uses your {helper.label} plan, and the files it reads are sent to{" "}
-        {helper.company}.{" "}
-        <a
-          className="underline underline-offset-2"
-          href={helper.rules}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {helper.label}'s terms
-        </a>
       </p>
       {helper.installed && (
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -97,7 +122,7 @@ function Row({
               onChange={(event) => save({ edits: event.target.checked })}
               type="checkbox"
             />
-            Can change files in the project
+            <FilePenIcon aria-hidden="true" className="size-4" /> Can edit files
           </label>
           {!helper.sandboxed && (
             <label className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground">
@@ -108,11 +133,17 @@ function Row({
                 onChange={(event) => save({ commands: event.target.checked })}
                 type="checkbox"
               />
-              Can run commands
+              <TerminalIcon aria-hidden="true" className="size-4" /> Can run
+              commands
             </label>
           )}
           <div className="flex items-center gap-2 text-sm">
-            <label htmlFor={`${helper.name}-minutes`}>Stop it after</label>
+            <label
+              className="flex items-center gap-1.5"
+              htmlFor={`${helper.name}-minutes`}
+            >
+              <TimerIcon aria-hidden="true" className="size-4" /> Stop after
+            </label>
             <Choose
               className="h-8 w-32"
               id={`${helper.name}-minutes`}
@@ -126,14 +157,35 @@ function Row({
               value={String(helper.minutes)}
             />
           </div>
+          {helper.effort && (
+            <div className="flex items-center gap-2 text-sm">
+              <label
+                className="flex items-center gap-1.5"
+                htmlFor={`${helper.name}-effort`}
+              >
+                <BrainIcon aria-hidden="true" className="size-4" /> Thinking
+              </label>
+              <Choose
+                className="h-8 w-44"
+                id={`${helper.name}-effort`}
+                onChange={(value) =>
+                  save({ effort: value as Helper["effort"] })
+                }
+                options={[
+                  { value: "own", label: `As set in ${helper.label}` },
+                  { value: "low", label: "Low" },
+                  { value: "medium", label: "Medium" },
+                  { value: "high", label: "High" },
+                ]}
+                value={helper.effort}
+              />
+            </div>
+          )}
         </div>
-      )}
-      {helper.installed && (
-        <p className="mt-2 text-muted-foreground text-sm">{helper.allowed}</p>
       )}
       <div aria-live="polite" className="mt-1 text-sm">
         {helper.last && (
-          <Last count={helper.runs} label={helper.label} last={helper.last} />
+          <Last count={helper.runs} last={helper.last} />
         )}
         <Fault>{fault}</Fault>
       </div>
@@ -155,6 +207,7 @@ function Coded({ text }: { text: string }) {
 
 const OUTCOME: Record<HelperRun["status"], string> = {
   done: "finished",
+  unfinished: "stopped with work left",
   failed: "failed",
   timeout: "ran out of time",
   cancelled: "was stopped",
@@ -163,11 +216,9 @@ const OUTCOME: Record<HelperRun["status"], string> = {
 function Last({
   last,
   count,
-  label,
 }: {
   last: HelperRun;
   count: number;
-  label: string;
 }) {
   const date = new Date(last.at * 1000);
   const time = date.toLocaleString([], {
@@ -179,11 +230,14 @@ function Last({
   const took = last.seconds != null ? ` in ${Math.round(last.seconds)} s` : "";
   const tokens = last.tokens ? `, ${last.tokens.toLocaleString()} tokens` : "";
   return (
-    <p className="text-muted-foreground">
-      {count.toLocaleString()} task{count === 1 ? "" : "s"} in the last 30 days.
-      The last one, on {time}, {OUTCOME[last.status] ?? last.status}
-      {took}
-      {tokens}. {label} did it on your own plan.
+    <p className="mt-2 flex items-start gap-1.5 text-muted-foreground">
+      <HistoryIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>
+        {count.toLocaleString()} task{count === 1 ? "" : "s"} in 30 days. The
+        last, on {time}, {OUTCOME[last.status] ?? last.status}
+        {took}
+        {tokens}.
+      </span>
     </p>
   );
 }

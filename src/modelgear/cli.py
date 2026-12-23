@@ -20,6 +20,7 @@ from modelgear.app import create_app
 from modelgear.build import fingerprint
 from modelgear.classifier import Classifier, by_words
 from modelgear.config import Config, ConfigError, home, init_config, load_config, local_token
+from modelgear.door import SHORTEST, Door, Refused
 from modelgear.integrations import claude_code
 from modelgear.keys import delete_key, find_key, load_keys, save_key
 from modelgear.security import login_codes
@@ -113,6 +114,19 @@ def ui() -> None:
 def chat() -> None:
     """Open the Playground, to try the router by chatting."""
     show("playground")
+
+
+@app.command()
+@friendly
+def password() -> None:
+    """Set the control page's password, also when you forgot it. Signs every browser out."""
+    text = f"New password, at least {SHORTEST} characters"
+    new = typer.prompt(text, hide_input=True, confirmation_prompt="Type it again")
+    try:
+        Door(local_token()).set_password(new, force=True)
+    except Refused as error:
+        raise ConfigError(str(error)) from None
+    typer.echo("Saved. Sign in with it on the control page.")
 
 
 @app.command()

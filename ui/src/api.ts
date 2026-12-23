@@ -30,13 +30,31 @@ export type Provider = {
   groups: string[];
 };
 
+export type Kind = "maker" | "gateway" | "host" | "cloud" | "local";
+
 export type KnownProvider = {
   name: string;
   label: string;
   note: string;
+  kind: Kind;
+  /** Has models that cost nothing, within limits. */
+  free: boolean;
   keyPage: string | null;
   needsKey: boolean;
+  /** The same service in other countries, besides the usual one. */
+  places: { label: string; keyPage: string }[];
+  /** Parts of the address that differ for each person. */
+  blanks: { name: string; label: string; hint: string; default: string }[];
 };
+
+/** A provider's models. `keyWorks` is null when it does not say whether the key is right. */
+export type ModelList = {
+  models: { id: string; free: boolean; images: boolean | null }[];
+  keyWorks: boolean | null;
+  hint: string;
+};
+
+export type Session = { password: boolean; signedIn: boolean };
 
 export type GroupModel = {
   id: string;
@@ -52,7 +70,7 @@ export type GroupModel = {
 export type HelperRun = {
   at: number;
   edits: number;
-  status: "done" | "failed" | "timeout" | "cancelled";
+  status: "done" | "unfinished" | "failed" | "timeout" | "cancelled";
   seconds: number | null;
   tokens: number | null;
 };
@@ -70,6 +88,8 @@ export type Helper = {
   edits: boolean;
   commands: boolean;
   minutes: number;
+  /** How long it thinks, or null if it has no such option. */
+  effort: "own" | "low" | "medium" | "high" | null;
   allowed: string;
   sandboxed: boolean;
   signIn: string;
@@ -84,11 +104,30 @@ export type Group = {
 };
 export type Task = { name: string; examples: string[]; group: string };
 
+/** One free allowance, and the models in use that draw on it. */
+export type FreePool = {
+  provider: string;
+  models: string[];
+  windows: {
+    what: "requests" | "tokens";
+    left: number;
+    limit: number;
+    daily: boolean;
+    /** Until it is full again, or null when it is. */
+    seconds: number | null;
+  }[];
+  /** Why its models are skipped for now. */
+  short: { why: string; seconds: number } | null;
+  replied: boolean;
+};
+
 export type State = {
   version: string;
   providers: Provider[];
   catalog: KnownProvider[];
+  kinds: Record<Kind, string>;
   groups: Group[];
+  free: FreePool[];
   tasks: Task[];
   corrections: Correction[];
   routing: boolean;
@@ -176,7 +215,7 @@ export type Tried = { tier: Tier; reason: string; model: string };
 
 export class SignedOut extends Error {
   constructor() {
-    super("Sign in again: run modelgear ui");
+    super("Sign in again.");
   }
 }
 
@@ -193,14 +232,21 @@ export async function problem(response: Response): Promise<string> {
   }
 }
 
-export async function call<T>(
+export const call = <T>(path: string, method = "GET", body?: unknown) =>
+  ask<T>(`/ui/api/${path}`, method, body);
+
+/** Signing in and out, and the password itself. */
+export const session = (path = "session", method = "GET", body?: unknown) =>
+  ask<Session>(`/ui/${path}`, method, body);
+
+async function ask<T>(
   path: string,
-  method = "GET",
+  method: string,
   body?: unknown,
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/ui/api/${path}`, {
+    response = await fetch(path, {
       method,
       ...(body !== undefined && {
         headers: { "content-type": "application/json" },

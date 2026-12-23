@@ -36,6 +36,12 @@ TOO_LONG = re.compile(
 )
 
 
+# These refuse max_tokens, or refuse it for their newer models.
+NEW_LIMIT = ("api.openai.com", ".openai.azure.com", ".snowflakecomputing.com")
+# These refuse parallel_tool_calls.
+NO_PARALLEL = ("api.cohere.ai",)
+
+
 class Notes:
     """What a provider needs to see again, but the Anthropic format has no place for.
 
@@ -89,7 +95,7 @@ def request(data: dict, model: str, provider: Provider, notes: Notes) -> dict:
     out: dict = {"model": model, "messages": messages}
     limit = data.get("max_tokens")
     if isinstance(limit, int) and limit <= MAX_TOKENS:
-        out["max_completion_tokens" if host == "api.openai.com" else "max_tokens"] = limit
+        out["max_completion_tokens" if host.endswith(NEW_LIMIT) else "max_tokens"] = limit
     for name in ("temperature", "top_p"):
         if name in data:
             out[name] = data[name]
@@ -115,7 +121,7 @@ def request(data: dict, model: str, provider: Provider, notes: Notes) -> dict:
                 out["tool_choice"] = "none"
             case "tool":
                 out["tool_choice"] = {"type": "function", "function": {"name": choice["name"]}}
-        if choice.get("disable_parallel_tool_use"):
+        if choice.get("disable_parallel_tool_use") and host not in NO_PARALLEL:
             out["parallel_tool_calls"] = False
     wanted = (data.get("output_config") or {}).get("format") or {}
     if wanted.get("type") == "json_schema":

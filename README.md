@@ -15,24 +15,50 @@ uv sync
 uv run modelgear ui
 ```
 
-This starts the router and opens its page:
+This starts the router and opens its page. The first time, you choose a password; after that the page asks for it. Explanations are behind the **i** buttons: hover over one, tap it, or reach it with the keyboard.
 
 | Page | What you do there |
 |---|---|
-| Overview | See what goes where, check a message without sending it, connect your tools |
+| Overview | See what goes where and how much free quota is left, check a message without sending it, connect your tools |
 | Providers | Add providers and keys |
 | Models | Choose the models in each group, their order, and test them |
 | Tasks | Send messages about one subject to a group you choose |
+| Memory | Read, edit and delete the notes agents saved |
 | Requests | See which model answered each request, and why |
 | Playground | Chat through the router |
 
+### The password
+
+- It protects the page, not the router: your agents keep using their local key, so they work while you are logged out.
+- You stay signed in for 30 days in that browser, or until you press **Log out**. Changing the password signs out your other browsers.
+- After 5 wrong tries, the page makes you wait: 30 seconds at first, up to 15 minutes.
+- Forgot it? Run `uv run modelgear password` to choose a new one.
+
+Nothing about it leaves your computer. Only a scrambled form is stored, which cannot be turned back into the password.
+
 ## Providers
 
-Ready to add: Anthropic, OpenAI, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, Cerebras, Together AI, Fireworks, xAI, Sarvam AI, and Ollama and LM Studio on your own computer. Any other service that speaks the OpenAI or Anthropic format can be added by its address.
+84 are ready to add on the Providers page, where you can search and filter them. Those with free models are marked with a gift icon.
+
+| Kind | Providers |
+|---|---|
+| Model makers | Anthropic, OpenAI, Google Gemini, DeepSeek, Mistral, xAI, Meta, Moonshot AI, Z.ai, Alibaba Qwen, MiniMax, Xiaomi, StepFun, LongCat, Ant Ling, Cohere, Sarvam AI, Inception, Arcee AI, Poolside, Upstage, Reka, Morph |
+| One key for many makers' models | OpenRouter, Vercel AI Gateway, Hugging Face, OpenCode Zen, Kilo, Poe, Requesty, Helicone, LLM Gateway, ZenMux, AIHubMix, AI/ML API, NanoGPT, Eden AI, Cortecs |
+| Hosts of open models | Groq, Cerebras, NVIDIA, SambaNova, Together AI, Fireworks, DeepInfra, Nebius, Novita AI, SiliconFlow, Baseten, Friendli, Featherless, Parasail, Chutes, Inference.net, GMI Cloud, io.net, Weights & Biases, ModelScope, Ollama Cloud, Venice, Tinfoil |
+| Your cloud account | Amazon Bedrock, Microsoft Azure, Cloudflare, Snowflake Cortex, DigitalOcean, BytePlus ModelArk, Tencent Cloud, Scaleway, OVHcloud, IONOS, Hetzner, Infomaniak, Nscale, Vultr, Crusoe |
+| On your computer | Ollama, LM Studio, llama.cpp, vLLM, Jan, Docker Model Runner, LocalAI, KoboldCpp |
+
+Any other service that speaks the OpenAI or Anthropic format works with **Add by address**.
+
+- **Some need one more detail.** Cloudflare asks for your account ID, Azure for your resource name, Snowflake for your account, and Bedrock for its region. Providers with separate international and Chinese accounts ask which one you use, because keys work only where you signed up.
+- **The key is tested when you connect.** Some providers show their model list to anyone, so a list alone proves nothing. There modelgear also sends a request with an empty message, which no model can answer, to see whether the key is accepted. If it still cannot tell, it says so.
+- **Azure and Snowflake have no usable model list.** Type the name of your deployment or model.
 
 Agents talk to modelgear in the Anthropic format. For providers that use the OpenAI format, modelgear translates messages, tools, images and streams both ways.
 
-Tested with real models so far: OpenRouter and Ollama. The others are built from their documentation and tested against a mock, so please report problems.
+Tested with real models so far: OpenRouter, Groq and Ollama. The others are built from their documentation. Their addresses were checked on 23 December 2026 without a working key, so please report problems.
+
+Left out on purpose: services that have closed or are closing (GitHub Models, Hyperbolic, Perplexity's chat API), those that need a short-lived login instead of a key (Google Vertex AI, IBM watsonx, SAP), and coding plans whose rules limit which tools may use them.
 
 ## Groups of models
 
@@ -100,7 +126,8 @@ Providers cache only prompts above a minimum size, often about 1,000 tokens, and
 
 ### Free allowances
 
-Free models come with limits: Groq gives each model a number of requests a day and tokens a minute, OpenRouter's free models 50 requests a day (20 a minute), Gemini's free tier a daily quota. modelgear keeps count of each, from the limits providers send with every reply and, for OpenRouter, from its key page. A request that would not fit, such as one larger than a model's tokens-a-minute limit or one sent after the day's requests are used up, goes straight to the next model in the group instead of waiting for a refusal. The reason says so: "passed over groq/openai/gpt-oss-120b: its 1,000 requests are used up". The Overview shows what is left under each model, such as "26 of 50 free requests left today".
+Free models come with limits: Groq gives each model a number of requests a day and tokens a minute, OpenRouter's free models 50 requests a day (20 a minute), Gemini's free tier a daily quota. modelgear keeps count of each, from the limits providers send with every reply and, for OpenRouter, from its key page. A request that would not fit, such as one larger than a model's tokens-a-minute limit or one sent after the day's requests are used up, goes straight to the next model in the group instead of waiting for a refusal. The reason says so: "passed over groq/openai/gpt-oss-120b: its 1,000 requests are used up". 
+**Free quota** on the Overview page shows each allowance as a bar, with how much is left, when it is full again, which model answers next in each group, and which are being skipped. OpenRouter's free models share one allowance, so they share one bar. Providers that do not say how much is left, such as Gemini, show as available until they refuse.
 
 The counts are modelgear's best guess between replies. If a provider refuses anyway, its refusal is passed on as usual and the next model is tried.
 
@@ -177,7 +204,11 @@ They work the same way: install the official program, sign in once, and `modelge
 
 Copilot receives the task as a command-line argument, so very long tasks are refused. On Windows, modelgear starts both programs' npm launchers through Node directly, never through a shell.
 
-Codex and Copilot are newly supported and have only been tested against stand-in programs so far.
+Codex works unattended: it never asks for approval to leave its sandbox, because nobody is there to answer. What the sandbox blocks is reported back to it, and it carries on without that step. On Windows, the first task that may change files in a project can spend several minutes setting up Codex's sandbox. If Codex says a model is not supported on your plan, delete the `model` line in `~/.codex/config.toml` and it uses your plan's current default.
+
+Codex's smaller models often stop with work left, or say they are done when they are not. So modelgear asks Codex to list what remains, and has it go on in the same session until nothing does. After changes to files, Codex also checks its work against your task, item by item, until a check changes nothing. It stops at your time limit, after 15 turns, or after 3 turns in a row that got nowhere, and the task is then reported as unfinished with what is left. This uses more of your Codex plan. It finds missing parts well, but Codex checking itself can still miss mistakes, so review the result. Under Providers, **Thinking** sets how long Codex thinks.
+
+Both are new here: Codex has been tried for real on Windows with tasks of up to one file with 18 parts, Copilot only read-only.
 
 [docs/plan-subscriptions.md](docs/plan-subscriptions.md) covers which other subscriptions may be used, and how.
 
@@ -186,7 +217,7 @@ Codex and Copilot are newly supported and have only been tested against stand-in
 Agents forget everything between sessions. modelgear's tool server gives Claude Code, and any agent that can use MCP, three tools for short notes about the project: `recall` reads them, `remember` saves one fact, and `forget` deletes one. Agents are told to read notes before starting and to save only what a later session would need and could not quickly see in the files: a decision and why, a convention, where something lives, a command that works. You can also just say "remember that the tests need Docker".
 
 - **Shared by every agent.** Notes belong to the project (the top of its git folder) and Antigravity, Codex and Copilot get the ones that match their task.
-- **Yours to see and change.** The Memory page lists every note, which agent saved it and when, with **Edit** and **Delete**.
+- **Yours to see and change.** The Memory page lists every note, which agent saved it and when, and lets you edit or delete it.
 - **Facts, not orders.** Notes are given to agents as information to check against the files, never as instructions.
 - **No secrets.** A note that looks like it holds a key, token or password is refused.
 - **On this computer.** Notes are kept in modelgear's database and cost nothing: there is no model call to save or find them.
@@ -241,6 +272,6 @@ npm ci
 npm run build
 ```
 
-The page uses [AI Elements](https://github.com/vercel/ai-elements) by Vercel (Apache-2.0), [shadcn/ui](https://ui.shadcn.com) (MIT) and the Schibsted Grotesk font (OFL).
+The page uses [AI Elements](https://github.com/vercel/ai-elements) by Vercel (Apache-2.0), [shadcn/ui](https://ui.shadcn.com) (MIT) the Schibsted Grotesk font (OFL), and provider logos from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT). The logos are trademarks of their owners and only show which service is meant.
 
 Licensed under [Apache-2.0](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md).

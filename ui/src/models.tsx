@@ -1,4 +1,14 @@
-import { ArrowDownIcon, ArrowUpIcon, ImageIcon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ImageIcon,
+  ImageOffIcon,
+  PlayIcon,
+  PlugIcon,
+  PlusIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,17 +20,38 @@ import {
 } from "@/components/ui/command";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { call, type Group, type GroupModel, modelName, type PageProps, slug, title } from "./api";
+import {
+  call,
+  type Group,
+  type GroupModel,
+  type ModelList,
+  modelName,
+  type PageProps,
+  slug,
+  title,
+} from "./api";
+import { Logo } from "./logos";
 import { Condition, labelOf } from "./overview";
-import { Choose, Fault, GroupName, Heading, Popup, useAction } from "./parts";
-import { Field } from "./providers";
+import {
+  Choose,
+  Fault,
+  Field,
+  GroupName,
+  Heading,
+  IconButton,
+  Info,
+  Part,
+  Popup,
+  useAction,
+} from "./parts";
 
 const ABOUT: Record<string, string> = {
-  heavy: "Your strongest models. They also step in when every model of another group fails.",
+  heavy:
+    "Your strongest models, for hard or unclear tasks. They also step in when every model of another group fails.",
   light: "Cheap or fast models for small, clear tasks.",
 };
 
-type Listed = { id: string; free: boolean; images: boolean | null };
+type Listed = ModelList["models"][number];
 
 export function Models({ state, change }: PageProps) {
   // The group to add a model to, "" to make a new group, or IMAGES to choose the describer.
@@ -44,7 +75,7 @@ export function Models({ state, change }: PageProps) {
         ))}
       </div>
       <Button className="mt-5" onClick={() => setAdding("")} variant="secondary">
-        New group
+        <PlusIcon /> New group
       </Button>
 
       <Images change={change} choose={() => setAdding(IMAGES)} state={state} />
@@ -73,49 +104,49 @@ function Images({ state, change, choose }: PageProps & { choose: () => void }) {
   const [provider, ...rest] = (chosen ?? "").split("/");
   return (
     <section aria-labelledby="images" className="mt-10 rounded-xl bg-card px-5 py-4">
-      <h2 className="text-lg" id="images">
-        Images
-      </h2>
-      <div className="max-w-prose space-y-2 text-muted-foreground text-sm">
+      <Part id="images" name="Images">
         <p>
-          When your agent sends a screenshot, it goes to a model in the chosen group that can see
-          images, marked <ImageIcon aria-label="with an image icon" className="inline size-4" />.
+          A screenshot goes to a model in the chosen group that can see. Such models are marked{" "}
+          <ImageIcon aria-label="with an image icon" className="inline size-4" />.
         </p>
-        {chosen ? (
-          <p>
-            Models that cannot see get a description instead, written by{" "}
-            <span className="text-foreground">{modelName(rest.join("/"))}</span> at{" "}
-            {labelOf(state, provider)}. Each image is described once, and the description is kept
-            in memory only. Your screenshots also go to that provider.
+        <p>
+          For models that cannot see, a small one can describe each image in words. Your
+          screenshots then also go to its provider. Descriptions are kept in memory only.
+        </p>
+      </Part>
+      {chosen && (
+        <div className="mt-2 flex items-center gap-3">
+          <Logo className="size-8" label={labelOf(state, provider)} name={provider} />
+          <p className="min-w-0 [overflow-wrap:anywhere]">
+            {modelName(rest.join("/"))}{" "}
+            <span className="text-muted-foreground text-sm">
+              describes images, at {labelOf(state, provider)}
+            </span>
             {!state.images.ready && (
-              <span className="text-destructive"> Add its API key, or images cannot be described.</span>
+              <span className="block text-destructive text-sm">Needs a key</span>
             )}
           </p>
-        ) : (
-          <p>
-            For groups without such a model, a small model that can see can describe each image in
-            words for the others. Your screenshots then also go to its provider.
-          </p>
-        )}
-        {blind.length > 0 && (
-          <ul className="list-disc pl-5">
-            {blind.map((group) => (
-              <li key={group.name}>
-                {title(group.name)} has no model known to see images
-                {chosen
-                  ? ", so its models get descriptions."
-                  : group.name === "heavy"
-                    ? ", so screenshots there may be refused."
-                    : ", so its requests with images go to Heavy."}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+        </div>
+      )}
+      {blind.length > 0 && (
+        <ul className="mt-2 space-y-1 text-muted-foreground text-sm">
+          {blind.map((group) => (
+            <li className="flex flex-wrap items-center gap-x-1.5" key={group.name}>
+              <ImageOffIcon aria-hidden="true" className="size-4" />
+              <GroupName name={group.name} />
+              {chosen
+                ? "gets descriptions"
+                : group.name === "heavy"
+                  ? "cannot see, so screenshots may be refused"
+                  : "cannot see, so its screenshots go to Heavy"}
+            </li>
+          ))}
+        </ul>
+      )}
       <Fault>{fault}</Fault>
       <div className="mt-3 flex gap-1">
         <Button onClick={choose} size="sm" variant="secondary">
-          {chosen ? "Choose another" : "Choose a model to describe images"}
+          <ImageIcon /> {chosen ? "Change" : "Describe images for them"}
         </Button>
         {chosen && (
           <Button
@@ -151,23 +182,21 @@ function GroupCard({
 
   return (
     <section aria-label={title(group.name)} className="rounded-xl bg-card px-5 py-4">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <div className="mr-auto max-w-md">
-          <h2 className="text-lg">
-            <GroupName name={group.name} />
-          </h2>
-          <p className="text-muted-foreground text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <h2 className="mr-auto flex items-center gap-1 text-lg">
+          <GroupName name={group.name} />
+          <Info about={`the ${group.name} group`}>
             {ABOUT[group.name] ?? "Your own group. Choose what goes to it on the Tasks page."}
-          </p>
-        </div>
+          </Info>
+        </h2>
         {group.models.length > 1 && (
           <Choose
             className="w-52"
             label={`How to use the ${group.name} models`}
             onChange={(use) => save(ids, use as Group["use"])}
             options={[
-              { value: "order", label: "First one, then backups" },
-              { value: "turns", label: "New chats take turns" },
+              { value: "order", label: "First, then backups" },
+              { value: "turns", label: "Chats take turns" },
             ]}
             value={group.use}
           />
@@ -193,7 +222,7 @@ function GroupCard({
       <Fault>{fault}</Fault>
       <div className="mt-3 flex gap-1">
         <Button onClick={onAdd} size="sm" variant="secondary">
-          Add a model
+          <PlusIcon /> Add a model
         </Button>
         {own && (
           <Button
@@ -202,7 +231,7 @@ function GroupCard({
             size="sm"
             variant="ghost"
           >
-            Delete group
+            <Trash2Icon /> Delete group
           </Button>
         )}
       </div>
@@ -256,9 +285,8 @@ function ModelRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-      {numbered && (
-        <span className="w-4 self-start pt-1 text-muted-foreground tabular-nums">{index + 1}</span>
-      )}
+      {numbered && <span className="w-3 text-muted-foreground tabular-nums">{index + 1}</span>}
+      <Logo className="size-8" label={provider} name={model.provider} />
       <div className="mr-auto min-w-0 flex-1 basis-52">
         <p className="py-1 [overflow-wrap:anywhere]">
           {name} <span className="text-muted-foreground text-sm">{provider}</span>
@@ -285,41 +313,35 @@ function ModelRow({
             title="Sends one short message to this model"
             variant="ghost"
           >
-            {testing ? "Testing…" : "Test"}
+            <PlayIcon /> {testing ? "Testing…" : "Test"}
           </Button>
         )}
         {numbered && (
           <>
-            <Button
-              aria-label={`Move ${name} up`}
+            <IconButton
               disabled={working || index === 0}
+              hint="Move up"
+              icon={ArrowUpIcon}
+              label={`Move ${name} up`}
               onClick={() => move(index, index - 1)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <ArrowUpIcon />
-            </Button>
-            <Button
-              aria-label={`Move ${name} down`}
+            />
+            <IconButton
               disabled={working || last}
+              hint="Move down"
+              icon={ArrowDownIcon}
+              label={`Move ${name} down`}
               onClick={() => move(index, index + 1)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <ArrowDownIcon />
-            </Button>
+            />
           </>
         )}
         {!only && (
-          <Button
-            aria-label={`Remove ${name}`}
+          <IconButton
             disabled={working}
+            hint="Remove from this group"
+            icon={XIcon}
+            label={`Remove ${name}`}
             onClick={remove}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <XIcon />
-          </Button>
+          />
         )}
       </div>
     </li>
@@ -341,6 +363,7 @@ function AddModel({
   const [seeing, setSeeing] = useState(describer);
   const [list, setList] = useState<Listed[] | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
+  const [hint, setHint] = useState("");
   const { working, fault, run } = useAction();
 
   useEffect(() => {
@@ -348,8 +371,13 @@ function AddModel({
     let live = true;
     setList(null);
     setTrouble(null);
-    call<{ models: Listed[] }>(`providers/${provider}/models`).then(
-      ({ models }) => live && setList(models),
+    setHint("");
+    call<ModelList>(`providers/${provider}/models`).then(
+      (found) => {
+        if (!live) return;
+        setList(found.models);
+        setHint(found.hint);
+      },
       (error: Error) => {
         if (!live) return;
         setList([]);
@@ -424,7 +452,11 @@ function AddModel({
               className="w-full"
               id="provider"
               onChange={setProvider}
-              options={ready.map((p) => ({ value: p.name, label: p.label }))}
+              options={ready.map((p) => ({
+                value: p.name,
+                label: p.label,
+                icon: <Logo className="size-6 [&_svg]:size-4" label={p.label} name={p.name} />,
+              }))}
               value={provider}
             />
           </Field>
@@ -443,7 +475,7 @@ function AddModel({
                 <p className="p-3 text-muted-foreground text-sm">Loading the provider's list…</p>
               ) : (
                 <CommandEmpty className="p-3 text-left text-muted-foreground text-sm">
-                  No model matches.
+                  {hint || (trouble ? "Type the model's full name." : "No model matches.")}
                 </CommandEmpty>
               )}
               {group?.name === "heavy" && follows && !typed && !describer && (
@@ -507,7 +539,9 @@ function AddModel({
       )}
       {!ready.length && (
         <Button asChild className="justify-self-start">
-          <a href="#providers">Open providers</a>
+          <a href="#providers">
+            <PlugIcon /> Open providers
+          </a>
         </Button>
       )}
     </>

@@ -385,6 +385,7 @@ def test_helper_settings_can_be_changed(monkeypatch):
             "edits": True,
             "commands": True,
             "minutes": 40,
+            "effort": "own",
         }
         assert api.put("/ui/api/helpers/antigravity", json={"minutes": 0}).status_code == 422
         assert api.put("/ui/api/helpers/nobody", json={"edits": True}).status_code == 404
