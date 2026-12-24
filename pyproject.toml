@@ -33,6 +33,10 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
+[project.urls]
+Source = "https://github.com/arpan9422/modelgear"
+Issues = "https://github.com/arpan9422/modelgear/issues"
+
 [project.scripts]
 modelgear = "modelgear.cli:app"
 
