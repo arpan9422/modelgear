@@ -105,6 +105,15 @@ def test_shown_changes_hide_secrets():
     assert cc.changes(URL, TOKEN) == []
 
 
+def test_without_the_claude_command_it_still_connects(monkeypatch):
+    settings(b"{}")
+    monkeypatch.setattr(cc, "has_claude", lambda: False)
+    monkeypatch.setattr(cc, "claude", lambda *args: None)
+    assert not any("tool server" in line for line in cc.changes(URL, TOKEN))
+    assert any("not found" in note for note in cc.attach(URL, TOKEN))
+    assert cc.changes(URL, TOKEN) == []
+
+
 def test_detach_without_attach_explains_itself():
     with pytest.raises(ConfigError, match="not attached"):
         cc.detach()

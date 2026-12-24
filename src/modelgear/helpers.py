@@ -810,7 +810,10 @@ def decode(raw: bytes) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode(locale.getpreferredencoding(False), "replace")
+        own = locale.getpreferredencoding(False)
+        if own.lower().replace("-", "") == "utf8":
+            own = "cp1252"  # what such text most likely is when the system's own is UTF-8
+        return raw.decode(own, "replace")
 
 
 def detached() -> dict:

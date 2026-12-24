@@ -373,7 +373,8 @@ def answer(helper: Helper, outcome: Outcome) -> str:
         text += "\n\nRefused during this run:\n" + "\n".join(f"- {n}" for n in outcome.notices)
     if outcome.record:
         text += "\n\n" + outcome.record
-    if outcome.status in ("done", "unfinished", "failed", "timeout") and outcome.seconds:
+    ran = outcome.seconds or outcome.tokens
+    if outcome.status in ("done", "unfinished", "failed", "timeout") and ran:
         used = f" and used {outcome.tokens:,} tokens" if outcome.tokens else ""
         text += (
             f"\n\n({helper.label} took {outcome.seconds:g} s{used}, "

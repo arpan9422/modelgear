@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import socket
+import subprocess
 import threading
 import time
 from collections.abc import Iterator
@@ -53,6 +54,14 @@ def isolated_home(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     # Helpers installed on the developer's computer must not change what attach does.
     monkeypatch.setattr("modelgear.integrations.claude_code.found_helpers", lambda: [])
+    # Nor may their Claude Code. This stands in for one that has no tool server yet.
+    monkeypatch.setattr("modelgear.integrations.claude_code.has_claude", lambda: True)
+    monkeypatch.setattr(
+        "modelgear.integrations.claude_code.claude",
+        lambda *args: subprocess.CompletedProcess(args, int(args[:2] == ("mcp", "get")), "", ""),
+    )
+    # Nor a git folder that the temporary folder happens to be in.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     return tmp_path
 
 

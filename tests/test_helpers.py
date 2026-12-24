@@ -596,6 +596,7 @@ def test_copilot_rules_follow_the_settings():
 
 def test_copilot_changes_are_found_by_comparing(tmp_path, other, monkeypatch):
     monkeypatch.setenv("FAKE_HELPER_MODE", "work")
+    subprocess.run(["git", "init", "-q", str(tmp_path / "project")], check=True)  # noqa: S607
     outcome = run_other(tmp_path, helpers.COPILOT, "write notes", edits=True)
     assert outcome.status == "done" and "notes.txt" in outcome.record
 

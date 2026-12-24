@@ -114,6 +114,10 @@ def server_spec() -> dict:
     }
 
 
+def has_claude() -> bool:
+    return shutil.which("claude") is not None
+
+
 def claude(*args: str) -> subprocess.CompletedProcess | None:
     """Run the user's own `claude` command. Claude Code keeps its tool servers in a file it
     rewrites often, so modelgear changes them only through `claude mcp`."""
@@ -205,7 +209,8 @@ def changes(base_url: str, token: str) -> list[str]:
     if missing := missing_commands():
         names = ", ".join(f"/{name}" for name in missing)
         lines.append(f"New commands {names} in {command_path('x').parent}")
-    if wants_server(read_state()):
+    # Without the `claude` command it cannot be added, and attach says so.
+    if wants_server(read_state()) and has_claude():
         names = " and ".join(h.label for h in found_helpers())
         helped = f" and hand tasks to {names}" if names else ""
         lines.append(

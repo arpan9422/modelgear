@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import time
 from contextlib import contextmanager
@@ -73,9 +74,12 @@ def network(groups, *, tasks=None, keys=None, classify=by_words, images=None, **
             server.__exit__(None, None, None)
 
 
+TASKS = itertools.count()  # a clock can give two quick requests the same time
+
+
 def send(net, text="what is this?", session="s", stream=False, **body):
     headers = {"x-modelgear-kind": "main", "x-modelgear-session": session}
-    headers["x-modelgear-task"] = f"{session}-{time.monotonic_ns()}"
+    headers["x-modelgear-task"] = f"{session}-{next(TASKS)}"
     messages = body.pop("messages", [{"role": "user", "content": text}])
     data = {"model": OPUS, "max_tokens": 50, "messages": messages, "stream": stream, **body}
     return net.client.post("/v1/messages", json=data, headers=headers)
