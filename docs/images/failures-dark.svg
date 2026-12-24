@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 444" width="760" role="img" aria-label="Requests answered out of 200: nothing wrong: 200 without, 200 with modelgear; busy: 3 in 10 requests refused: 194 without, 200 with modelgear; fails for a while: requests 50 to 150: 168 without, 200 with modelgear; down the whole time: 0 without, 200 with modelgear; free allowance ends after 100: 99 without, 200 with modelgear; key stops working: 0 without, 200 with modelgear; 1 in 10 replies cut off halfway: 174 without, 174 with modelgear" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, Helvetica, Arial, sans-serif">
+<rect x="0" y="3" width="12" height="12" rx="3" fill="#8593a2"/>
+<text x="19" y="14" fill="#e9eef3" font-size="15">Without modelgear</text>
+<rect x="170" y="3" width="12" height="12" rx="3" fill="#e0709a"/>
+<text x="189" y="14" fill="#e9eef3" font-size="15">With modelgear</text>
+<text x="0" y="52" fill="#e9eef3" font-size="15">Nothing goes wrong</text>
+<path d="M0 60h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#8593a2"/>
+<text x="718" y="70" fill="#e9eef3" font-size="12">200</text>
+<path d="M0 73h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="83" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="110" fill="#e9eef3" font-size="15">3 in 10 requests refused</text>
+<path d="M0 118h684.7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#8593a2"/>
+<text x="696.7" y="128" fill="#e9eef3" font-size="12">194</text>
+<path d="M0 131h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="141" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="168" fill="#e9eef3" font-size="15">Provider fails for a while</text>
+<path d="M0 176h592.4a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#8593a2"/>
+<text x="604.4" y="186" fill="#e9eef3" font-size="12">168</text>
+<path d="M0 189h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="199" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="226" fill="#e9eef3" font-size="15">Provider down the whole time</text>
+<rect x="0" y="234" width="2" height="11" fill="#8593a2"/>
+<text x="10" y="244" fill="#e9eef3" font-size="12">0</text>
+<path d="M0 247h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="257" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="284" fill="#e9eef3" font-size="15">Free allowance ends after 100</text>
+<path d="M0 292h347.4a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#8593a2"/>
+<text x="359.45" y="302" fill="#e9eef3" font-size="12">99</text>
+<path d="M0 305h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="315" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="342" fill="#e9eef3" font-size="15">Key stops working</text>
+<rect x="0" y="350" width="2" height="11" fill="#8593a2"/>
+<text x="10" y="360" fill="#e9eef3" font-size="12">0</text>
+<path d="M0 363h706.0a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="718" y="373" fill="#e9eef3" font-size="12">200</text>
+<text x="0" y="400" fill="#e9eef3" font-size="15">1 in 10 replies cut off halfway</text>
+<path d="M0 408h613.7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#8593a2"/>
+<text x="625.7" y="418" fill="#e9eef3" font-size="12">174</text>
+<path d="M0 421h613.7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H0z" fill="#e0709a"/>
+<text x="625.7" y="431" fill="#e9eef3" font-size="12">174</text>
+</svg>

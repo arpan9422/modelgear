@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 216" width="760" role="img" aria-label="Without modelgear: $128.40; Only choosing models: $125.78; Hour-long cache instead: $112.07; modelgear: $101.41" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, Helvetica, Arial, sans-serif">
+<text x="0" y="16" fill="#1b2430" font-size="15" font-weight="400">Without modelgear</text>
+<path d="M0 25h666.0a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H0z" fill="#8592a0"/>
+<text x="680" y="39" fill="#1b2430" font-size="15" font-weight="400">$128.40</text>
+<text x="0" y="70" fill="#1b2430" font-size="15" font-weight="400">Only choosing models</text>
+<path d="M0 79h652.3a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H0z" fill="#8592a0"/>
+<text x="666.323" y="93" fill="#1b2430" font-size="15" font-weight="400">$125.78</text>
+<text x="0" y="124" fill="#1b2430" font-size="15" font-weight="400">Hour-long cache instead</text>
+<path d="M0 133h580.8a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H0z" fill="#8592a0"/>
+<text x="594.78" y="147" fill="#1b2430" font-size="15" font-weight="400">$112.07</text>
+<text x="0" y="178" fill="#1b2430" font-size="15" font-weight="600">modelgear</text>
+<path d="M0 187h525.1a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H0z" fill="#c2406c"/>
+<text x="539.141" y="201" fill="#1b2430" font-size="15" font-weight="600">$101.41</text>
+</svg>

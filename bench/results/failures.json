@@ -1,0 +1,110 @@
+{
+ "requests": 200,
+ "rows": [
+  {
+   "name": "nothing wrong",
+   "direct": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 200,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 200,
+    "backup_requests": 0
+   }
+  },
+  {
+   "name": "busy: 3 in 10 requests refused",
+   "direct": {
+    "answered": 194,
+    "tries": 286,
+    "sent_to_main": 286,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 82,
+    "backup_requests": 146
+   }
+  },
+  {
+   "name": "fails for a while: requests 50 to 150",
+   "direct": {
+    "answered": 168,
+    "tries": 269,
+    "sent_to_main": 269,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 54,
+    "backup_requests": 152
+   }
+  },
+  {
+   "name": "down the whole time",
+   "direct": {
+    "answered": 0,
+    "tries": 600,
+    "sent_to_main": 600,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 0,
+    "backup_requests": 200
+   }
+  },
+  {
+   "name": "free allowance ends after 100",
+   "direct": {
+    "answered": 99,
+    "tries": 402,
+    "sent_to_main": 402,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 105,
+    "backup_requests": 101
+   }
+  },
+  {
+   "name": "key stops working",
+   "direct": {
+    "answered": 0,
+    "tries": 200,
+    "sent_to_main": 200,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 200,
+    "tries": 200,
+    "sent_to_main": 0,
+    "backup_requests": 200
+   }
+  },
+  {
+   "name": "1 in 10 replies cut off halfway",
+   "direct": {
+    "answered": 174,
+    "tries": 200,
+    "sent_to_main": 200,
+    "backup_requests": 0
+   },
+   "modelgear": {
+    "answered": 174,
+    "tries": 200,
+    "sent_to_main": 200,
+    "backup_requests": 0
+   }
+  }
+ ]
+}

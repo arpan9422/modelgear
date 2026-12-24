@@ -14,3 +14,7 @@ ui/node_modules/
 ui/.npm-cache/
 ui/*.log
 *.tsbuildinfo
+
+# About your own sessions, or only of use while running
+bench/results/replay.json
+bench/results/*.log

@@ -1,0 +1,72 @@
+[
+ {
+  "tokens": 1000,
+  "kind": "new task",
+  "direct_ms": 3.2,
+  "added_ms": 24.6,
+  "added_p95_ms": 37.2
+ },
+ {
+  "tokens": 1000,
+  "kind": "same task",
+  "direct_ms": 3.0,
+  "added_ms": 10.8,
+  "added_p95_ms": 16.9
+ },
+ {
+  "tokens": 10000,
+  "kind": "new task",
+  "direct_ms": 3.4,
+  "added_ms": 25.8,
+  "added_p95_ms": 36.3
+ },
+ {
+  "tokens": 10000,
+  "kind": "same task",
+  "direct_ms": 3.2,
+  "added_ms": 14.5,
+  "added_p95_ms": 21.8
+ },
+ {
+  "tokens": 50000,
+  "kind": "new task",
+  "direct_ms": 4.9,
+  "added_ms": 33.5,
+  "added_p95_ms": 48.5
+ },
+ {
+  "tokens": 50000,
+  "kind": "same task",
+  "direct_ms": 4.7,
+  "added_ms": 22.9,
+  "added_p95_ms": 31.3
+ },
+ {
+  "tokens": 200000,
+  "kind": "new task",
+  "direct_ms": 11.3,
+  "added_ms": 62.6,
+  "added_p95_ms": 93.6
+ },
+ {
+  "tokens": 200000,
+  "kind": "same task",
+  "direct_ms": 13.0,
+  "added_ms": 59.6,
+  "added_p95_ms": 93.5
+ },
+ {
+  "at_once": 8,
+  "way": "direct",
+  "typical_ms": 15.8,
+  "p95_ms": 34.5,
+  "a_second": 197
+ },
+ {
+  "at_once": 8,
+  "way": "modelgear",
+  "typical_ms": 249.1,
+  "p95_ms": 593.0,
+  "a_second": 19
+ }
+]

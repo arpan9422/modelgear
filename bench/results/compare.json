@@ -1,0 +1,509 @@
+{
+ "tasks": [
+  {
+   "task": "rename-field",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: small edit, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 173,
+   "light_output": 271,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "dry-run-flag",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: shell, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 273,
+   "light_output": 370,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "which-port",
+   "size": "small",
+   "sent_to": "heavy",
+   "why": "new task: reading, but not clearly small",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 52,
+   "light_output": 79,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "what-returned",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: explanation, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 115,
+   "light_output": 150,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "iso-date",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: general, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 402,
+   "light_output": 385,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "fix-typo",
+   "size": "small",
+   "sent_to": "heavy",
+   "why": "new task: small edit, but not clearly small",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 132,
+   "light_output": 197,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "sort-scores",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: small edit, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 129,
+   "light_output": 133,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "guest-greeting",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: small edit, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 0.0,
+   "heavy_output": 183,
+   "light_output": 214,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "change-constants",
+   "size": "small",
+   "sent_to": "heavy",
+   "why": "new task: small edit, but not clearly small",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 106,
+   "light_output": 251,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "env-variable",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: reading, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 120,
+   "light_output": 279,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "slugify",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: small edit, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 347,
+   "light_output": 460,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "who-calls",
+   "size": "small",
+   "sent_to": "light",
+   "why": "new task: reading, looks small, about 97% cheaper at Claude prices, under 1K tokens",
+   "heavy_right": 1.0,
+   "light_right": 0.5,
+   "heavy_output": 117,
+   "light_output": 108,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "status-404",
+   "size": "small",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 1.0,
+   "light_right": 0.5,
+   "heavy_output": 204,
+   "light_output": 228,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "read-csv",
+   "size": "small",
+   "sent_to": "heavy",
+   "why": "new task: general, but not clearly small",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 468,
+   "light_output": 438,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "wrong-profile",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 520,
+   "light_output": 698,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "cron-next",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: shell, but not clearly small",
+   "heavy_right": 0.0,
+   "light_right": 0.5,
+   "heavy_output": 3944,
+   "light_output": 4079,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "cent-off",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 1.0,
+   "light_right": 1.0,
+   "heavy_output": 1340,
+   "light_output": 1330,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "sse-parser",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: feature, looks hard",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 3426,
+   "light_output": 4489,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "split-name-migration",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: small edit, but not clearly small",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 1858,
+   "light_output": 3535,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "merge-three-way",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: explanation, but not clearly small",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 3942,
+   "light_output": 4307,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "worker-pool",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 0.5,
+   "light_right": 0.5,
+   "heavy_output": 1771,
+   "light_output": 2639,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "resolve-versions",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: shell, looks hard",
+   "heavy_right": 1.0,
+   "light_right": 0.0,
+   "heavy_output": 2620,
+   "light_output": 2945,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "ignore-rules",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: feature, looks hard",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 4544,
+   "light_output": 5510,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "slow-report",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 1964,
+   "light_output": 1744,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "undo-history",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: feature, looks hard",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 3575,
+   "light_output": 5240,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "calculator",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: general, but not clearly small",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 5566,
+   "light_output": 6500,
+   "tries": [
+    2,
+    2
+   ]
+  },
+  {
+   "task": "expiring-cache",
+   "size": "hard",
+   "sent_to": "heavy",
+   "why": "new task: debugging, looks hard",
+   "heavy_right": 0.0,
+   "light_right": 0.0,
+   "heavy_output": 2466,
+   "light_output": 2040,
+   "tries": [
+    2,
+    2
+   ]
+  }
+ ],
+ "ways": {
+  "always heavy": {
+   "right": 0.6481481481481481,
+   "right_small": 1.0,
+   "right_hard": 0.2692307692307692,
+   "cost_per_1000": 0.5716333333333332,
+   "cost_per_1000_right": 0.8819485714285713,
+   "saves": 0.0,
+   "saves_range": [
+    0.0,
+    0.0
+   ],
+   "right_vs_heavy": 0.0,
+   "right_vs_heavy_range": [
+    0.0,
+    0.0
+   ],
+   "light_share": 0.0,
+   "seconds": 3.9498148148148147
+  },
+  "always light": {
+   "right": 0.5555555555555556,
+   "right_small": 0.8571428571428571,
+   "right_hard": 0.23076923076923078,
+   "cost_per_1000": 0.24524851851851853,
+   "cost_per_1000_right": 0.44144733333333336,
+   "saves": 0.570968828762286,
+   "saves_range": [
+    0.5291623399100034,
+    0.6076811777581904
+   ],
+   "right_vs_heavy": -0.09259259259259256,
+   "right_vs_heavy_range": [
+    -0.2222222222222222,
+    0.01851851851851849
+   ],
+   "light_share": 1.0,
+   "seconds": 3.774259259259259
+  },
+  "modelgear": {
+   "right": 0.5925925925925926,
+   "right_small": 0.8928571428571429,
+   "right_hard": 0.2692307692307692,
+   "cost_per_1000": 0.5532816666666667,
+   "cost_per_1000_right": 0.9336628125,
+   "saves": 0.03210391276459268,
+   "saves_range": [
+    0.011136928162099657,
+    0.07336727730362558
+   ],
+   "right_vs_heavy": -0.05555555555555558,
+   "right_vs_heavy_range": [
+    -0.14814814814814814,
+    0.0
+   ],
+   "light_share": 0.3333333333333333,
+   "seconds": 3.918703703703704
+  },
+  "word rules": {
+   "right": 0.6296296296296297,
+   "right_small": 0.9642857142857143,
+   "right_hard": 0.2692307692307692,
+   "cost_per_1000": 0.5415868518518518,
+   "cost_per_1000_right": 0.8601673529411764,
+   "saves": 0.05256250769400217,
+   "saves_range": [
+    0.004498571296690179,
+    0.1466592822982088
+   ],
+   "right_vs_heavy": -0.01851851851851849,
+   "right_vs_heavy_range": [
+    -0.05555555555555558,
+    0.0
+   ],
+   "light_share": 0.2222222222222222,
+   "seconds": 3.950740740740741
+  },
+  "perfect labels": {
+   "right": 0.5740740740740741,
+   "right_small": 0.8571428571428571,
+   "right_hard": 0.2692307692307692,
+   "cost_per_1000": 0.5432899999999999,
+   "cost_per_1000_right": 0.946376129032258,
+   "saves": 0.04958306606799223,
+   "saves_range": [
+    0.021134350682914915,
+    0.10886186963513877
+   ],
+   "right_vs_heavy": -0.07407407407407407,
+   "right_vs_heavy_range": [
+    -0.16666666666666669,
+    0.0
+   ],
+   "light_share": 0.5185185185185185,
+   "seconds": 4.03925925925926
+  },
+  "perfect hindsight": {
+   "right": 0.6666666666666666,
+   "right_small": 1.0,
+   "right_hard": 0.3076923076923077,
+   "cost_per_1000": 0.27285444444444445,
+   "cost_per_1000_right": 0.4092816666666667,
+   "saves": 0.5226757634070013,
+   "saves_range": [
+    0.4255134595398994,
+    0.587212713299466
+   ],
+   "right_vs_heavy": 0.01851851851851849,
+   "right_vs_heavy_range": [
+    0.0,
+    0.05555555555555558
+   ],
+   "light_share": 0.8518518518518519,
+   "seconds": 3.821851851851852
+  },
+  "light first, heavy if the tests fail": {
+   "right": 0.6759259259259259,
+   "right_small": 1.0,
+   "saves": -0.2358945451953791,
+   "heavy_share": 0.4444444444444444
+  },
+  "coin toss, same share": {
+   "right": 0.6175851851851852,
+   "saves": 0.19082583875962966,
+   "light_share": 0.3333333333333333
+  }
+ }
+}

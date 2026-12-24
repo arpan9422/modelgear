@@ -1,0 +1,7 @@
+extend = "../pyproject.toml"
+
+[lint]
+extend-ignore = ["S"]
+
+[lint.per-file-ignores]
+"*_tasks*.py" = ["E501"]
