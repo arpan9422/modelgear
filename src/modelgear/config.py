@@ -39,6 +39,7 @@ routing:
   switch_margin: 0.2    # move to the light group only if the task gets at least 20% cheaper
   subagents: light      # or heavy. Planning subagents always stay heavy.
   classifier: trained   # judges tasks by meaning, on this computer. Or words, for simple rules.
+  keep_warm: 30         # minutes to keep Claude's prompt cache alive while you pause. 0: never.
 """
 
 
@@ -171,6 +172,8 @@ class Routing(Strict):
     switch_margin: float = Field(0.2, ge=0, lt=1)
     subagents: Literal["light", "heavy"] = "light"
     classifier: Literal["trained", "words"] = "trained"
+    # Minutes to keep Claude's prompt cache alive after an agent's last request. 0: never.
+    keep_warm: int = Field(30, ge=0, le=120)
 
 
 class Chat(Strict):

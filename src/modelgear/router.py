@@ -189,7 +189,9 @@ class Router:
 
         def digest(value: object) -> str:
             text = json.dumps(value, ensure_ascii=False, default=str)
-            return hashlib.sha256(MARKER.sub("", text).encode()).hexdigest()[:16]
+            if '"cache_control"' in text:  # the search is slow, and most messages have none
+                text = MARKER.sub("", text)
+            return hashlib.sha256(text.encode()).hexdigest()[:16]
 
         parts = [digest([data.get("system"), data.get("tools")])]
         parts += [digest(message) for message in data["messages"]]
@@ -450,6 +452,12 @@ class Router:
                 "hour": decision.hour,
             }
         self.store.save_conversation(self.key(decision), asdict(talk))
+
+    def renewed(self, key: str, target: Target) -> None:
+        """The cache of this conversation was kept alive while the agent was quiet."""
+        talk = self.conversations.get(key)
+        if talk and (cache := talk.caches.get(str(target))):
+            cache["at"] = self.clock()
 
     def _cache_check(self, decision: Decision, record: Record) -> None:
         """Say why the provider's cache was not used, when it should have been."""

@@ -141,8 +141,9 @@ class LogChange(BaseModel):
     text: bool
 
 
-class Switch(BaseModel):
-    enabled: bool
+class RoutingChange(BaseModel):
+    enabled: bool | None = None
+    keep_warm: int | None = Field(None, ge=0, le=120)
 
 
 class Text(BaseModel):
@@ -334,6 +335,7 @@ def control_routes(control: Control, token: str) -> APIRouter:
             "free": control.health.quotas.pools(filter(free, used)),
             "tasks": [{"name": name, **task.model_dump()} for name, task in config.tasks.items()],
             "routing": config.routing.enabled,
+            "keepWarm": config.routing.keep_warm,
             "classifier": getattr(control.classify, "status", "words"),
             "claudeCode": claude_code.state_path().exists(),
             "helpers": helpers(config),
@@ -621,9 +623,9 @@ def control_routes(control: Control, token: str) -> APIRouter:
         return change(work)
 
     @routes.put("/routing", response_model=None)
-    async def set_routing(data: Switch) -> Response:
-        routing = control.config.routing.model_dump()
-        return change(lambda: control.change(routing={**routing, "enabled": data.enabled}))
+    async def set_routing(data: RoutingChange) -> Response:
+        routing = {**control.config.routing.model_dump(), **data.model_dump(exclude_none=True)}
+        return change(lambda: control.change(routing=routing))
 
     @routes.post("/try")
     async def dry_run(data: Text) -> dict:

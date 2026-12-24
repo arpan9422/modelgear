@@ -26,11 +26,13 @@ from modelgear.health import Health
 from modelgear.images import MAX_TOKENS, PROMPT, Describer, Sight, Unseen
 from modelgear.live import Flight, Live, asked, log_lines
 from modelgear.message import Body
+from modelgear.models import lookup
 from modelgear.relay import REQUEST_DROP, Attempt, Failure, Record, Relay, clean_headers
 from modelgear.router import Decision, Router
 from modelgear.security import LocalGuard, error_response
 from modelgear.store import Store
 from modelgear.tasks import TaskMatcher
+from modelgear.warm import KIND, Kept, Warm
 
 log = logging.getLogger("modelgear")
 
@@ -89,6 +91,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     sight, describer, live = Sight(), Describer(), Live()
     router = Router(config, store, classify=classify, match=match, health=health, sight=sight)
     notes, origins = translate.Notes(), Origins()
+    warm = Warm(lambda: router.settings.keep_warm)
 
     async def learn_sight(client: httpx.AsyncClient) -> None:
         """OpenRouter's public list says which of its models can see images. No key is sent."""
@@ -122,6 +125,48 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
                         log.info("could not read OpenRouter's free allowance")
             await asyncio.sleep(10)
 
+    async def renew(client: httpx.AsyncClient, key: str, kept: Kept) -> None:
+        began = time.time()
+        usage = await warm.renew(client, key, kept)
+        if usage is None:
+            return
+        if key in warm.kept:
+            router.renewed(key, kept.target)
+        price = lookup(kept.target.model)
+        spent = price.cost(read=usage.cache_read, write=usage.cache_write, fresh=usage.input)
+        minutes = (time.time() - kept.asked) / 60
+        reason = f"kept the cache alive, {minutes:.0f} min after the agent's last request"
+        log.info("%s: %s tokens, $%.3f", reason, f"{usage.cache_read:,}", spent)
+        store.save_request(
+            {
+                "id": store.new_id(),
+                "at": began,
+                "session": kept.session,
+                "kind": KIND,
+                "requested": kept.target.model,
+                "sent": kept.target.model,
+                "provider": kept.target.provider,
+                "tier": kept.group,
+                "reason": reason,
+                "status": 200,
+                "complete": True,
+                "seconds": time.time() - began,
+                "input": usage.input,
+                "cache_write": usage.cache_write,
+                "cache_read": usage.cache_read,
+                "output": usage.output,
+            }
+        )
+
+    async def keep_warm(client: httpx.AsyncClient) -> None:
+        while True:
+            await asyncio.sleep(5)
+            try:
+                due = warm.due()
+                await asyncio.gather(*(renew(client, key, kept) for key, kept in due))
+            except Exception as error:  # it only saves money, so it must never stop anything
+                log.warning("could not keep a cache alive: %s", type(error).__name__)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         limits = httpx.Limits(max_connections=None, max_keepalive_connections=20)
@@ -129,7 +174,9 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
             app.state.client = client
             learning = asyncio.create_task(learn_sight(client))
             allowance = asyncio.create_task(learn_allowance(client))
+            warming = asyncio.create_task(keep_warm(client))
             yield
+            warming.cancel()
             learning.cancel()
             allowance.cancel()
         store.close()
@@ -142,6 +189,8 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
     app.state.router = router
     app.state.health = health
     app.state.live = live
+    app.state.warm = warm
+    app.state.renew = renew
 
     def apply(new: Config) -> None:
         """Use changed settings from the next request on. Replies under way are not touched."""
@@ -341,7 +390,7 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         return Relay(
             app.state.client,
             attempts,
-            partial(finished, decision, flight),
+            partial(finished, decision, flight, attempts),
             health,
             describe,
             flight=flight,
@@ -397,12 +446,27 @@ def create_app(config: Config, *, token: str, keys: dict[str, str], classify=by_
         decision.reason = why
         return shown
 
-    def finished(decision: Decision | None, flight: Flight, record: Record) -> None:
+    def stay_warm(decision: Decision, attempts: list[Attempt], record: Record) -> None:
+        """Only for the main conversation, where a person may take a while to answer. Caches that
+        last an hour need no help."""
+        if decision.kind != "main" or not decision.session or record.status != 200:
+            return
+        if decision.hour:
+            return
+        for attempt in attempts:
+            if attempt.target == record.target:
+                warm.keep(router.key(decision), decision.session, attempt, record)
+                return
+
+    def finished(
+        decision: Decision | None, flight: Flight, attempts: list[Attempt], record: Record
+    ) -> None:
         app.state.records.append(record)
         if record.target:
             origins.note(record.target.provider, record.signatures)
         if decision is not None:
             router.finished(decision, record)  # before settle: it compares the two groups
+            stay_warm(decision, attempts, record)
             settle(decision, record.group, record.target, record.failures, record.note)
             if decision.cache:
                 decision.reason += f"; {decision.cache}"

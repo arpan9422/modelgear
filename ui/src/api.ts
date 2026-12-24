@@ -131,6 +131,7 @@ export type State = {
   tasks: Task[];
   corrections: Correction[];
   routing: boolean;
+  keepWarm: number; // minutes; 0 when off
   classifier: "loading" | "trained" | "words";
   claudeCode: boolean;
   helpers: Helper[];

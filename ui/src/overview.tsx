@@ -1,7 +1,7 @@
 import { CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, CopyIcon, PlugIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -74,31 +74,65 @@ export function Overview({ state, change }: PageProps) {
         ))}
       </section>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Switch.Root
+      <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2">
+        <Setting
+          about="routing"
           checked={state.routing}
-          className="h-6 w-10 rounded-full bg-input p-0.5 data-[state=checked]:bg-primary"
-          id="routing"
-          onCheckedChange={(enabled) =>
-            run(() => change("routing", "PUT", { enabled }))
-          }
+          info={JUDGES[state.classifier]}
+          name="Route automatically"
+          onChange={(enabled) => run(() => change("routing", "PUT", { enabled }))}
         >
-          <Switch.Thumb className="block size-5 rounded-full bg-card transition-transform data-[state=checked]:translate-x-4" />
-        </Switch.Root>
-        <span className="flex items-center gap-1">
-          <label htmlFor="routing">Route automatically</label>
-          <Info about="routing">{JUDGES[state.classifier]}</Info>
-        </span>
-        {!state.routing && (
-          <span className="text-muted-foreground text-sm">
-            Everything goes to heavy.
-          </span>
+          {!state.routing && "Everything goes to heavy."}
+        </Setting>
+        {state.providers.some((provider) => provider.name === "anthropic") && (
+          <Setting
+            about="keeping Claude's cache"
+            checked={state.keepWarm > 0}
+            info="Claude forgets a chat after five minutes, and storing it again costs 25 times more than reading it. While you pause, modelgear repeats the last request without asking for an answer, for up to 30 minutes. In a very long chat (250,000 tokens) each time costs about 5 cents."
+            name="Keep Claude's cache through pauses"
+            onChange={(on) => run(() => change("routing", "PUT", { keep_warm: on ? 30 : 0 }))}
+          />
         )}
         <Fault>{fault}</Fault>
       </div>
 
       <Connect state={state} />
     </>
+  );
+}
+
+function Setting({
+  about,
+  checked,
+  children,
+  info,
+  name,
+  onChange,
+}: {
+  about: string;
+  checked: boolean;
+  children?: React.ReactNode;
+  info: string;
+  name: string;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Switch.Root
+        checked={checked}
+        className="h-6 w-10 rounded-full bg-input p-0.5 data-[state=checked]:bg-primary"
+        id={id}
+        onCheckedChange={onChange}
+      >
+        <Switch.Thumb className="block size-5 rounded-full bg-card transition-transform data-[state=checked]:translate-x-4" />
+      </Switch.Root>
+      <span className="flex items-center gap-1">
+        <label htmlFor={id}>{name}</label>
+        <Info about={about}>{info}</Info>
+      </span>
+      {children && <span className="text-muted-foreground text-sm">{children}</span>}
+    </div>
   );
 }
 
