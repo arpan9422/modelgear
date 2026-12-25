@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="#see-how-it-works">Video</a> ·
   <a href="#install">Install</a> ·
   <a href="#benchmark">Benchmark</a> ·
   <a href="#documentation">Documentation</a> ·
@@ -32,6 +33,14 @@ modelgear runs on your computer, between your coding agent and your model provid
 - **84 providers are ready to add,** many with free models. Any other that speaks the OpenAI or Anthropic format works too.
 - **It hands whole tasks to Antigravity, Codex or Copilot** on the plan you already pay for.
 - **It explains itself.** You see which model answered, what it cost, and why it was chosen.
+
+### See how it works
+
+<a href="docs/video/modelgear-how-it-works.mp4">
+  <img src="docs/images/video-poster.webp" alt="Play the 88-second video: one message goes through modelgear's real pages, from choosing a model to the benchmark result">
+</a>
+
+<sub>88 seconds, with music. One message goes through modelgear's real pages: the heavy or light choice, a backup answering when Claude fails, the reason for each request, the cache kept warm through a pause, and the benchmark result.</sub>
 
 > **Early development.** It works and is tested, but it is not on PyPI yet and details will change.
 
