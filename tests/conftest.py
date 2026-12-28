@@ -49,6 +49,7 @@ def isolated_home(tmp_path, monkeypatch):
     """No test may read or write the developer's real settings, keys or keychain."""
     monkeypatch.setenv("MODELGEAR_HOME", str(tmp_path / "modelgear"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
         monkeypatch.delenv(name, raising=False)

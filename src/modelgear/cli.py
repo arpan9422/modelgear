@@ -21,7 +21,7 @@ from modelgear.build import fingerprint
 from modelgear.classifier import Classifier, by_words
 from modelgear.config import Config, ConfigError, home, init_config, load_config, local_token
 from modelgear.door import SHORTEST, Door, Refused
-from modelgear.integrations import claude_code
+from modelgear.integrations import claude_code, hermes
 from modelgear.keys import delete_key, find_key, load_keys, save_key
 from modelgear.security import login_codes
 from modelgear.store import recent
@@ -37,6 +37,7 @@ app.add_typer(keys_app, name="keys")
 
 class Agent(StrEnum):
     claude_code = "claude-code"
+    hermes = "hermes"
 
 
 def friendly(command):
@@ -197,6 +198,7 @@ def status() -> None:
     typer.echo(f"Proxy        {f'running at {address(config)}' if found else 'not running'}")
     state = claude_code.read_state()
     typer.echo(f"Claude Code  {'attached' if state else 'not attached'}")
+    typer.echo(f"Hermes       {'attached' if hermes.read_state() else 'not attached'}")
     for name, provider in config.providers.items():
         if provider.auth == "none":
             typer.echo(f"Key          {name}: not needed")
@@ -214,6 +216,9 @@ def attach(
     """Connect an agent to modelgear, after showing what will change."""
     config = load_config()
     url, token = address(config), local_token()
+    if agent == Agent.hermes:
+        attach_hermes(config, url, token, yes)
+        return
     planned = claude_code.changes(url, token)
     if not planned:
         typer.echo("Claude Code is already connected to modelgear.")
@@ -239,12 +244,37 @@ def attach(
         typer.echo("modelgear is not running yet. Start it with: modelgear start")
 
 
+def attach_hermes(config: Config, url: str, token: str, yes: bool) -> None:
+    model = config.chat.model
+    planned = hermes.changes(url, token, model)
+    if not planned:
+        typer.echo("Hermes is already connected to modelgear.")
+        return
+    typer.echo(f"This will change {hermes.config_path()} and {hermes.env_path().name}:")
+    for line in planned:
+        typer.echo(f"  {line}")
+    typer.echo(
+        "Hermes will then need modelgear running, and modelgear picks the model for each task."
+    )
+    for line in hermes.warnings():
+        typer.echo(f"Note: {line}")
+    if not yes:
+        typer.confirm("Continue?", abort=True)
+    notes = hermes.attach(url, token, model)
+    typer.echo("Connected. Restart Hermes to use it. To undo: modelgear detach hermes")
+    for note in notes:
+        typer.echo(f"Note: {note}")
+    if not running(config):
+        typer.echo("modelgear is not running yet. Start it with: modelgear start")
+
+
 @app.command()
 @friendly
 def detach(agent: Agent) -> None:
     """Undo attach."""
-    path, kept = claude_code.detach()
-    typer.echo(f"Disconnected. Restart Claude Code to finish. Restored {path}")
+    module, label = (hermes, "Hermes") if agent == Agent.hermes else (claude_code, "Claude Code")
+    path, kept = module.detach()
+    typer.echo(f"Disconnected. Restart {label} to finish. Restored {path}")
     for name in kept:
         if name.startswith("the "):
             typer.echo(f"Note: could not remove {name}.")

@@ -11,6 +11,22 @@
 
 Nothing about it leaves your computer. Only a scrambled form is stored, which cannot be turned back into the password.
 
+## Connect Hermes Agent
+
+```sh
+uv run modelgear attach hermes
+```
+
+It shows its changes before making them, then adds three things to Hermes's settings (`config.yaml` in `%LOCALAPPDATA%\hermes` on Windows, `~/.hermes` elsewhere, or `HERMES_HOME`):
+
+- a provider called `modelgear`, in the Anthropic Messages format, made Hermes's main model;
+- the tool server for project notes, so Hermes shares notes with your other agents;
+- the local key, as `MODELGEAR_API_KEY` in Hermes's `.env`.
+
+Close Hermes first, and restart it afterwards. `uv run modelgear detach hermes` puts back what you had, and keeps anything you changed since.
+
+Hermes does not say which message starts a new task, so modelgear tells its conversations apart by how they begin, and judges each new message you type. When Hermes asks Claude for an hour-long cache, modelgear leaves it alone; otherwise it keeps the cache warm through pauses, as it does for Claude Code.
+
 ## Connect another agent
 
 Any agent that speaks the Anthropic Messages format can use modelgear. Give it the address and local key shown on the Overview page. OpenAI-format agents are not supported yet.

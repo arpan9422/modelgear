@@ -74,7 +74,7 @@ uv run modelgear attach claude-code
 
 It shows its changes before making them. Restart Claude Code and use it as usual. `/heavy` and `/light` choose for you, and `/auto` hands the choice back.
 
-Using something else? Any agent that speaks the Anthropic Messages format can [connect too](docs/usage.md#connect-another-agent).
+Using [Hermes Agent](https://github.com/NousResearch/hermes-agent)? Run `uv run modelgear attach hermes` instead, then restart Hermes. Any other agent that speaks the Anthropic Messages format can [connect too](docs/usage.md#connect-another-agent).
 
 **Update:** `git pull`, then `uv sync`, then start it again.
 
